@@ -12,10 +12,15 @@ import re
 import shutil
 import subprocess
 import threading
+from dataclasses import replace
+from pathlib import Path
+from tempfile import mkdtemp
 
-from app.models.repository import OnboardingProgress, RepositorySummary
-from app.onboarding.explore import git_commit, onboarding_files
+from app.models.repository import OnboardingProgress, RefreshSummary, RepositorySummary
+from app.onboarding.explore import git_commit, git_output, onboarding_files
 from app.onboarding.generate import build_memory
+from app.onboarding.refresh import refresh_memory
+from app.services import repositories
 from app.services.repositories import (
     DEMO_REPOSITORY,
     RepositoryConfig,
@@ -24,7 +29,9 @@ from app.services.repositories import (
     get_repository,
     list_repositories,
     pinned_repositories,
+    runtime_repository,
     update_added_entry,
+    write_memory,
 )
 
 logger = logging.getLogger(__name__)
@@ -35,7 +42,7 @@ GITHUB_URL = re.compile(
 # Roughly $0.03 of gpt-4.1-mini per 10k lines; raise it for bigger repos.
 MAX_ONBOARD_LINES = int(os.getenv("MAX_ONBOARD_LINES", "60000"))
 CLONE_TIMEOUT_S = 300
-RUNNING_STATUSES = {"queued", "cloning", "onboarding"}
+RUNNING_STATUSES = {"queued", "cloning", "onboarding", "refreshing"}
 
 _running: set[str] = set()
 _running_lock = threading.Lock()
@@ -58,6 +65,8 @@ def parse_github_url(url: str) -> tuple[str, str]:
 
 def repository_summary(repository: RepositoryConfig) -> RepositorySummary:
     entry = added_entry(repository.repository_id)
+    if entry is not None:
+        repository = runtime_repository(entry)
     memory_available = repository.memory_file.is_file()
     progress = error = None
     if entry is None:
@@ -68,12 +77,21 @@ def repository_summary(repository: RepositoryConfig) -> RepositorySummary:
         if entry.get("progress"):
             progress = OnboardingProgress(**entry["progress"])
         if status in RUNNING_STATUSES and repository.repository_id not in _running:
-            status = "failed"
-            error = "Interrupted (the server restarted). Add the link again to retry."
+            progress = None
+            if status == "refreshing" and memory_available:
+                status = "ready"
+                error = "Refresh interrupted. The previous snapshot is still available."
+            else:
+                status = "failed"
+                error = (
+                    "Interrupted (the server restarted). Add the link again to retry."
+                )
 
     snapshot_id = repository.commit or ""
     if not snapshot_id and memory_available:
-        snapshot_id = get_memory(repository.repository_id).snapshot_id
+        snapshot_id = get_memory(
+            repository.repository_id, repository=repository
+        ).snapshot_id
 
     return RepositorySummary(
         repository_id=repository.repository_id,
@@ -85,6 +103,8 @@ def repository_summary(repository: RepositoryConfig) -> RepositorySummary:
         status=status,
         progress=progress,
         error=error,
+        can_refresh=entry is not None and memory_available and repository.root.is_dir(),
+        last_refresh=entry.get("last_refresh") if entry else None,
     )
 
 
@@ -122,10 +142,40 @@ def start_ingestion(url: str) -> RepositorySummary:
     return repository_summary(get_repository(repository_id))
 
 
-def run_in_background(repository_id: str) -> None:
+def start_refresh(repository_id: str) -> RepositorySummary:
+    """Queue a refresh while continuing to serve the current snapshot."""
+    with _running_lock:
+        repository = get_repository(repository_id)
+        entry = added_entry(repository_id)
+        if entry is None:
+            raise ValueError(
+                "Only repositories added from GitHub can be refreshed here"
+            )
+        if repository_id in _running:
+            return repository_summary(repository)
+        if not repository.memory_file.is_file() or not repository.root.is_dir():
+            raise ValueError("Finish onboarding the repository before refreshing it")
+        _running.add(repository_id)
+        try:
+            update_added_entry(
+                repository_id, status="refreshing", progress=None, error=None
+            )
+            threading.Thread(
+                target=run_in_background, args=(repository_id, True), daemon=True
+            ).start()
+        except Exception:
+            _running.discard(repository_id)
+            raise
+        return repository_summary(repository)
+
+
+def run_in_background(repository_id: str, refresh: bool = False) -> None:
     try:
         with _onboarding_slot:
-            run_ingestion(repository_id)
+            if refresh:
+                run_refresh(repository_id)
+            else:
+                run_ingestion(repository_id)
     finally:
         with _running_lock:
             _running.discard(repository_id)
@@ -156,6 +206,25 @@ def clone(url: str, repository: RepositoryConfig) -> None:
     )
 
 
+def check_source_size(
+    repository: RepositoryConfig, *, require_source: bool = True
+) -> None:
+    files = onboarding_files(repository.root, repository.exclude)
+    if require_source and not files:
+        raise IngestionError(
+            "No supported source files (.py, .js, .jsx, .ts, .tsx) found"
+        )
+    lines = sum(
+        len((repository.root / path).read_text(encoding="utf-8").splitlines())
+        for path in files
+    )
+    if lines > MAX_ONBOARD_LINES:
+        raise IngestionError(
+            f"The repository has {lines:,} lines of source; the limit is "
+            f"{MAX_ONBOARD_LINES:,} (set MAX_ONBOARD_LINES to raise it)"
+        )
+
+
 def run_ingestion(repository_id: str, clone_url: str | None = None, **build_options):
     """Clone and onboard one registered repository, recording status as it goes.
 
@@ -171,20 +240,7 @@ def run_ingestion(repository_id: str, clone_url: str | None = None, **build_opti
         clone(clone_url or repository.url, repository)
         commit = git_commit(repository.root)
 
-        files = onboarding_files(repository.root, repository.exclude)
-        if not files:
-            raise IngestionError(
-                "No supported source files (.py, .js, .jsx, .ts, .tsx) found"
-            )
-        lines = sum(
-            len((repository.root / path).read_text(encoding="utf-8").splitlines())
-            for path in files
-        )
-        if lines > MAX_ONBOARD_LINES:
-            raise IngestionError(
-                f"The repository has {lines:,} lines of source; the limit is "
-                f"{MAX_ONBOARD_LINES:,} (set MAX_ONBOARD_LINES to raise it)"
-            )
+        check_source_size(repository)
 
         update(commit=commit, status="onboarding", progress={"done": 0, "total": 0})
         memory = build_memory(
@@ -196,11 +252,7 @@ def run_ingestion(repository_id: str, clone_url: str | None = None, **build_opti
             ),
             **build_options,
         )
-        repository.memory_file.parent.mkdir(parents=True, exist_ok=True)
-        repository.memory_file.write_text(
-            memory.model_dump_json(indent=2, exclude_none=True) + "\n",
-            encoding="utf-8",
-        )
+        write_memory(repository.memory_file, memory)
         update(status="ready")
     except subprocess.CalledProcessError as error:
         message = error.stderr.strip().splitlines()[-1:] or ["unknown error"]
@@ -215,3 +267,95 @@ def run_ingestion(repository_id: str, clone_url: str | None = None, **build_opti
             status="failed",
             error=f"Onboarding failed: {type(error).__name__}: {error}"[:300],
         )
+
+
+def run_refresh(repository_id: str, clone_url: str | None = None, **build_options):
+    repository = get_repository(repository_id)
+    stage: Path | None = None
+    activated = False
+    try:
+        previous = get_memory(repository_id, repository=repository)
+        versions = repositories.RUNTIME_ROOT / "versions" / repository_id
+        versions.mkdir(parents=True, exist_ok=True)
+        stage = Path(mkdtemp(prefix="snapshot-", dir=versions))
+        target = replace(
+            repository, root=stage / "source", memory_file=stage / "memory.json"
+        )
+        clone(clone_url or repository.url, target)
+        if (
+            git_output(
+                target.root, "cat-file", "-e", f"{previous.snapshot_id}^{{commit}}"
+            )
+            is None
+        ):
+            # The current branch may no longer contain the previous snapshot.
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(target.root),
+                    "fetch",
+                    "--quiet",
+                    "--no-tags",
+                    "--no-write-fetch-head",
+                    "--",
+                    str(repository.root),
+                    previous.snapshot_id,
+                ],
+                check=True,
+                capture_output=True,
+                timeout=CLONE_TIMEOUT_S,
+            )
+        check_source_size(target, require_source=False)
+        result = refresh_memory(
+            previous,
+            target.root,
+            exclude=target.exclude,
+            on_progress=lambda done, total: update_added_entry(
+                repository_id, progress={"done": done, "total": total}
+            ),
+            **build_options,
+        )
+        if result.report.target_commit == result.report.base_commit:
+            update_added_entry(repository_id, status="ready", progress=None, error=None)
+            return
+        write_memory(target.memory_file, result.memory)
+        (stage / "staleness.json").write_text(
+            result.report.model_dump_json(indent=2) + "\n", encoding="utf-8"
+        )
+        update_added_entry(
+            repository_id,
+            active_version=stage.name,
+            commit=result.memory.snapshot_id,
+            status="ready",
+            progress=None,
+            error=None,
+            last_refresh=RefreshSummary(
+                base_commit=result.report.base_commit,
+                valid_claims=sum(
+                    claim.status == "valid" for claim in result.report.claims
+                ),
+                stale_claims=sum(
+                    claim.status == "stale" for claim in result.report.claims
+                ),
+                unknown_claims=sum(
+                    claim.status == "unknown" for claim in result.report.claims
+                ),
+                rebuilt_files=len(result.rebuilt_files),
+            ).model_dump(),
+        )
+        activated = True
+    except Exception as error:
+        logger.exception("Refresh failed for %s", repository_id)
+        detail = (
+            str(error) if isinstance(error, IngestionError) else type(error).__name__
+        )
+        update_added_entry(
+            repository_id,
+            status="ready",
+            progress=None,
+            error=f"Refresh failed: {detail}. The previous snapshot is still available.",
+        )
+    finally:
+        if stage and not activated:
+            shutil.rmtree(stage)

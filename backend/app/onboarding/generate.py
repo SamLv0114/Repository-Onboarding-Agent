@@ -25,6 +25,7 @@ from app.models.onboarding import (
     FileClaimsDraft,
     RepositoryClaimsDraft,
 )
+from app.onboarding.call_graph import CallGraph, build_call_graph
 from app.onboarding.explore import RepositorySnapshot, SourceChunk, chunk_file, explore
 from app.services.llm import chat_model, model_name
 from app.services.repositories import content_hash, get_citation_excerpt
@@ -34,6 +35,7 @@ logger = logging.getLogger(__name__)
 
 MAX_EVIDENCE_LINES = 80
 MAX_REPOSITORY_EVIDENCE = 4
+MAX_PROMPT_CALL_EDGES = 100
 
 FILE_PROMPT = """
 You are building an architecture memory for a code repository. A developer
@@ -62,7 +64,8 @@ REPOSITORY_PROMPT = """
 You are writing the top level of an architecture memory for a code repository.
 
 You receive the README, recent commit messages, the file list, and claims
-already written about individual files, each with an id.
+already written about individual files, each with an id. Statically resolved
+Python call sites can help you navigate connections between those files.
 
 Write 4-10 repository-level claims: the overall architecture, the main
 request or data flow across files, how the major modules depend on each
@@ -156,11 +159,23 @@ def repository_claims(
     snapshot: RepositorySnapshot,
     claims: list[ArchitectureClaim],
     generator,
+    graph: CallGraph,
 ) -> list[ArchitectureClaim]:
+    paths = {function.qualified_name: function.path for function in graph.definitions}
+    edges = sorted(graph.edges, key=lambda edge: paths.get(edge.callee) == edge.path)
     payload = {
         "readme": snapshot.readme,
         "recent_commits": list(snapshot.recent_commits),
         "files": list(snapshot.files),
+        "python_calls": [
+            {
+                "caller": edge.caller,
+                "callee": edge.callee,
+                "path": edge.path,
+                "line": edge.line,
+            }
+            for edge in edges[:MAX_PROMPT_CALL_EDGES]
+        ],
         "file_claims": [
             {
                 "id": claim.claim_id,
@@ -216,28 +231,31 @@ def build_memory(
     file_generator=None,
     repository_generator=None,
     on_progress: Callable[[int, int], None] | None = None,
+    files_to_rebuild: set[str] | None = None,
+    retained_claims: list[ArchitectureClaim] | None = None,
+    snapshot: RepositorySnapshot | None = None,
+    graph: CallGraph | None = None,
 ) -> ArchitectureMemory:
     """`on_progress(done, total)` is called as source chunks finish."""
     started = perf_counter()
-    snapshot = explore(root, exclude)
+    snapshot = snapshot if snapshot is not None else explore(root, exclude)
     snapshot_id = snapshot.commit or snapshot_id
     if snapshot_id is None:
         raise ValueError("Repository is not a git checkout; pass snapshot_id")
 
     files = snapshot.files[:max_files] if max_files else snapshot.files
+    if graph is None:
+        graph = build_call_graph(root, files)
+    if files_to_rebuild is not None:
+        files = tuple(path for path in files if path in files_to_rebuild)
     chunks = [chunk for path in files for chunk in chunk_file(root, path)]
     logger.info("Onboarding %d files as %d chunks", len(files), len(chunks))
 
     with track_usage() as tracker:
-        if file_generator is None:
+        if chunks and file_generator is None:
             file_generator = chat_model().with_structured_output(
                 FileClaimsDraft, method="json_schema"
             )
-        if repository_generator is None:
-            repository_generator = chat_model().with_structured_output(
-                RepositoryClaimsDraft, method="json_schema"
-            )
-
         # Copy the context into each thread so the usage tracker sees its calls.
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = [
@@ -249,6 +267,8 @@ def build_memory(
                 try:
                     drafts.append(future.result())
                 except Exception:
+                    if files_to_rebuild is not None:
+                        raise
                     logger.exception(
                         "Claim generation failed for %s:%d-%d",
                         chunk.path,
@@ -259,10 +279,18 @@ def build_memory(
                 if on_progress:
                     on_progress(len(drafts), len(chunks))
 
-        claims = file_claims(chunks, drafts, root)
-        if not claims:
+        claims = [*(retained_claims or []), *file_claims(chunks, drafts, root)]
+        if not claims and files_to_rebuild is None:
             raise RuntimeError("Onboarding produced no claims with valid evidence")
-        top_claims = repository_claims(snapshot, claims, repository_generator)
+        top_claims = []
+        if claims:
+            if repository_generator is None:
+                repository_generator = chat_model().with_structured_output(
+                    RepositoryClaimsDraft, method="json_schema"
+                )
+            top_claims = repository_claims(
+                snapshot, claims, repository_generator, graph
+            )
 
     usage = tracker.usage
     return ArchitectureMemory(

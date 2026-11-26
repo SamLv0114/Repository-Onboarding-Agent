@@ -4,11 +4,18 @@ from pydantic import BaseModel, Field
 
 from app.models.usage import QAUsage
 
+QAStrategy = Literal["memory_first", "cold_search", "memory_only"]
+DEFAULT_SEARCH_STEPS = 12
+MAX_SEARCH_STEPS = 50
+
 
 class QARequest(BaseModel):
     repository_id: str = Field(min_length=1)
     question: str = Field(min_length=3, max_length=2000)
-    strategy: Literal["memory_first", "cold_search"] = "memory_first"
+    strategy: QAStrategy = "memory_first"
+    max_search_steps: int = Field(
+        default=DEFAULT_SEARCH_STEPS, ge=1, le=MAX_SEARCH_STEPS
+    )
 
 
 class Citation(BaseModel):
@@ -44,6 +51,5 @@ class QAResponse(BaseModel):
 
 
 NO_MEMORY_NOTE = (
-    "This repository has no architecture memory yet, so the code was "
-    "searched directly."
+    "This repository has no architecture memory yet, so the code was searched directly."
 )

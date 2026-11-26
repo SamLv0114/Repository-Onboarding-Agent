@@ -5,6 +5,7 @@ import { AddRepository } from "@/features/AddRepository";
 import { AskAgent } from "@/features/AskAgent";
 import { BenchmarkView } from "@/features/BenchmarkView";
 import { MemoryExplorer } from "@/features/MemoryExplorer";
+import { RefreshRepository } from "@/features/RefreshRepository";
 import { client, type ArchitectureMemory, type BenchmarkSummary, type Repository } from "@/lib/api";
 
 type Tab = "ask" | "memory" | "benchmark";
@@ -25,6 +26,11 @@ function App() {
   const [benchmarks, setBenchmarks] = useState<BenchmarkSummary | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [memoryVersion, setMemoryVersion] = useState(0);
+  const selectedRepo = repos.find(repo => repo.repository_id === repositoryId);
+  const selectedSnapshot = selectedRepo?.snapshot_id;
+  const updateRepository = useCallback((updated: Repository) => {
+    setRepos(previous => previous.map(repo => repo.repository_id === updated.repository_id ? updated : repo));
+  }, []);
   const refreshRepos = useCallback(() => { client.repositories().then(setRepos).catch(() => {}); }, []);
   const openRepository = useCallback((repo: Repository) => { setRepositoryId(repo.repository_id); setMemoryVersion(v => v + 1); }, []);
   useEffect(() => {
@@ -44,7 +50,7 @@ function App() {
       .catch(err => { if (alive) { setMemory(null); setLoadError(err instanceof Error ? err.message : "Cannot load memory"); } })
       .finally(()=> { if (alive) setMemoryLoading(false); });
     return () => { alive = false; };
-  }, [repositoryId, memoryVersion]);
+  }, [repositoryId, memoryVersion, selectedSnapshot]);
   const current = navigation.find(n=>n.id===tab)!;
   return <div className="min-h-screen bg-[#0a101c] text-slate-100 lg:flex">
     {mobileMenu && <button type="button" aria-label="Close navigation" className="fixed inset-0 z-30 bg-black/70 lg:hidden" onClick={()=>setMobileMenu(false)} />}
@@ -68,9 +74,18 @@ function App() {
           <div className="flex min-w-[222px] items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/50 px-3.5 py-2.5"><Github className="size-4 shrink-0 text-slate-400"/><select aria-label="Selected repository" value={repositoryId} onChange={e=>setRepositoryId(e.target.value)} className="min-w-0 flex-1 appearance-none bg-transparent text-sm text-slate-200 outline-none">{repos.length ? repos.map(r=><option className="bg-slate-900" key={r.repository_id} value={r.repository_id}>{r.name}{r.status === "ready" ? "" : ` · ${r.status.replace("_", " ")}`}</option>) : <option className="bg-slate-900" value="demo-repo">Demo Repository</option>}</select><ChevronDown className="size-4 text-slate-500"/></div>
         </div>
         <AddRepository onChange={refreshRepos} onReady={openRepository}/>
+        {selectedRepo?.can_refresh && <RefreshRepository key={repositoryId} repo={selectedRepo} onUpdate={updateRepository}/>}
         {loadError && <div role="alert" className="mb-5 rounded-xl border border-amber-900/70 bg-amber-950/20 p-4 text-sm text-amber-200">{loadError}</div>}
         <div className="mb-6 grid gap-3 sm:grid-cols-3"><div className="stat"><Layers3 className="size-4 text-blue-400"/><div><p className="text-xs text-slate-500">Repository</p><p className="text-sm font-semibold text-slate-200">{repositoryId}</p></div></div><div className="stat"><BookMarked className="size-4 text-emerald-400"/><div><p className="text-xs text-slate-500">Memory claims</p><p className="text-sm font-semibold text-slate-200">{memory?.claims.length ?? "—"} stored</p></div></div><div className="stat"><Code2 className="size-4 text-violet-400"/><div><p className="text-xs text-slate-500">Snapshot</p><p className="truncate font-mono text-sm font-semibold text-slate-200">{repos.find(r=>r.repository_id===repositoryId)?.snapshot_id.slice(0, 12) || "—"}</p></div></div></div>
-        {tab === "ask" ? <AskAgent repositoryId={repositoryId} memoryAvailable={repos.find(r=>r.repository_id===repositoryId)?.memory_available ?? true}/> : tab === "memory" ? <MemoryExplorer memory={memory} loading={memoryLoading}/> : <BenchmarkView summary={benchmarks}/>} 
+        {tab === "ask" && (
+          <AskAgent
+            key={`${repositoryId}:${selectedSnapshot ?? ""}`}
+            repositoryId={repositoryId}
+            memoryAvailable={selectedRepo?.memory_available ?? true}
+          />
+        )}
+        {tab === "memory" && <MemoryExplorer memory={memory} loading={memoryLoading}/>}
+        {tab === "benchmark" && <BenchmarkView summary={benchmarks}/>}
         <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-5 text-xs text-slate-600"><p>AMS 691 · Repository Onboarding Agent · Development scaffold</p><p className="flex items-center gap-2"><PanelLeftClose className="size-3.5"/> Designed for explainable, evidence-linked QA</p></footer>
       </div>
     </main>

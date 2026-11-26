@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { ArrowRight, BookOpen, CheckCircle2, Clock3, Code2, Database, FileCode2, GitFork, LoaderCircle, Search, Send, Sparkles, Terminal, TriangleAlert } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2, Clock3, Code2, Database, FileCode2, GitFork, LoaderCircle, Search, Send, Sparkles, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -33,7 +33,7 @@ export function AskAgent({ repositoryId, memoryAvailable }: { repositoryId: stri
       <Card className="overflow-hidden border-slate-700/60">
         <div className="border-b border-slate-800 px-6 py-5 flex items-center justify-between">
           <div><p className="eyebrow">AGENT WORKSPACE</p><h2 className="mt-1 text-xl font-semibold text-white">Ask the codebase</h2></div>
-          <Badge className="border-blue-800/60 bg-blue-950/40 text-blue-300"><Sparkles className="mr-1.5 size-3" />QA demo</Badge>
+          <Badge className="border-blue-800/60 bg-blue-950/40 text-blue-300"><Sparkles className="mr-1.5 size-3" />Repository QA</Badge>
         </div>
         <form onSubmit={submit} className="space-y-5 p-6">
           <div>
@@ -43,7 +43,7 @@ export function AskAgent({ repositoryId, memoryAvailable }: { repositoryId: stri
           </div>
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">Retrieval strategy</p>
-            <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-950/80 p-1.5 border border-slate-800">
+            <div className="grid gap-2 rounded-xl bg-slate-950/80 p-1.5 border border-slate-800 sm:grid-cols-3">
               <button type="button" onClick={()=>setStrategy("memory_first")} className={`rounded-lg px-3 py-3 text-left transition-colors ${strategy === "memory_first" ? "bg-slate-800 text-white shadow-sm" : "text-slate-400 hover:text-white"}`}>
                 <span className="flex items-center gap-2 text-sm font-medium"><Database className="size-4"/>Memory first</span>
                 <span className={`mt-1 block text-xs ${memoryAvailable ? "text-slate-500" : "text-amber-400/80"}`}>{memoryAvailable ? "Reuse stored claims" : "No memory yet · will search code"}</span>
@@ -51,6 +51,10 @@ export function AskAgent({ repositoryId, memoryAvailable }: { repositoryId: stri
               <button type="button" onClick={()=>setStrategy("cold_search")} className={`rounded-lg px-3 py-3 text-left transition-colors ${strategy === "cold_search" ? "bg-slate-800 text-white shadow-sm" : "text-slate-400 hover:text-white"}`}>
                 <span className="flex items-center gap-2 text-sm font-medium"><Search className="size-4"/>Cold search</span>
                 <span className="mt-1 block text-xs text-slate-500">Search source directly</span>
+              </button>
+              <button type="button" onClick={()=>setStrategy("memory_only")} className={`rounded-lg px-3 py-3 text-left transition-colors ${strategy === "memory_only" ? "bg-slate-800 text-white shadow-sm" : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"}`}>
+                <span className="flex items-center gap-2 text-sm font-medium"><BookOpen className="size-4"/>Memory only</span>
+                <span className="mt-1 block text-xs text-slate-500">Answer from verified memory</span>
               </button>
             </div>
           </div>
@@ -64,11 +68,6 @@ export function AskAgent({ repositoryId, memoryAvailable }: { repositoryId: stri
         <Card className="p-5">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-200"><BookOpen className="size-4 text-blue-400"/>Example questions</div>
           <div className="mt-4 space-y-2">{examples.map((item,i) => <button key={i} onClick={()=>setQuestion(item)} type="button" className="flex w-full items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/50 px-3.5 py-3 text-left text-sm text-slate-300 transition-colors hover:border-blue-700 hover:text-white"><span>{item}</span><ArrowRight className="size-3.5 shrink-0 text-slate-500"/></button>)}</div>
-        </Card>
-        <Card className="p-5 border-dashed">
-          <div className="flex items-center gap-2 text-sm font-semibold"><Terminal className="size-4 text-emerald-400"/>What you'll build next</div>
-          <p className="mt-2 text-sm leading-6 text-slate-400">Swap deterministic retrieval for an LLM-powered LangGraph flow, then evaluate memory reuse against cold search.</p>
-          <p className="mt-3 text-xs text-slate-500">Current responses are from the synthetic fixture — not a real repository analysis.</p>
         </Card>
       </div>
     </div>

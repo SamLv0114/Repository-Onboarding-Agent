@@ -1,10 +1,16 @@
+import shutil
+from dataclasses import replace
+
 import pytest
 from fastapi import HTTPException
 
-from app.agents.cold_search import keyword_search
+from app.agents import qa_graph
+from app.agents.cold_search import SearchResult, keyword_search
 from app.agents.qa_graph import answer_question, build_qa_graph
 from app.models.answer import AnswerDraft
+from app.models.memory import ArchitectureMemory, EvidencePointer
 from app.models.qa import QARequest
+from app.services import repositories
 
 
 class FakeAnswerGenerator:
@@ -82,6 +88,45 @@ def test_memory_miss_falls_back_to_search():
     assert searcher.calls == 1
 
 
+@pytest.mark.parametrize(
+    ("strategy", "route", "search_calls"),
+    [("memory_first", "live_search", 1), ("memory_only", "no_evidence", 0)],
+)
+def test_changed_evidence_excludes_old_claim_from_answer_model(
+    tmp_path, monkeypatch, strategy, route, search_calls
+):
+    source = tmp_path / "source"
+    shutil.copytree(repositories.REPO_ROOT, source)
+    fixture = repositories.get_memory("demo-repo")
+    auth = next(claim for claim in fixture.claims if claim.claim_id == "auth-001")
+    pointer = EvidencePointer(path="src/auth.py", start_line=6, end_line=6)
+    snippet = repositories.get_citation_excerpt(pointer, source)
+    assert snippet is not None
+    auth.evidence.append(
+        pointer.model_copy(update={"content_hash": repositories.content_hash(snippet)})
+    )
+    path = source / pointer.path
+    path.write_text(path.read_text().replace("demo-token", "rotated-token"))
+    memory = ArchitectureMemory(
+        repository_id="demo-repo", snapshot_id=fixture.snapshot_id, claims=[auth]
+    )
+    memory_file = tmp_path / "memory.json"
+    repositories.write_memory(memory_file, memory)
+    monkeypatch.setattr(
+        repositories,
+        "DEMO_REPOSITORY",
+        replace(repositories.DEMO_REPOSITORY, root=source, memory_file=memory_file),
+    )
+
+    model = FakeAnswerGenerator(True)
+    searcher = CountingSearcher()
+    result = run("Where is authentication implemented?", strategy, model, searcher)
+
+    assert result["claims"] == []
+    assert result["route"] == route
+    assert searcher.calls == model.calls == search_calls
+
+
 def test_cold_search_skips_memory():
     generator = FakeAnswerGenerator(True)
     searcher = CountingSearcher()
@@ -105,6 +150,73 @@ def test_no_matching_memory_goes_straight_to_search():
     assert result["answer_status"] == "insufficient_evidence"
     # No memory and no search evidence: nothing to send to the LLM.
     assert generator.calls == 0
+
+
+@pytest.mark.parametrize(
+    ("question", "can_answer", "expected_route", "expected_status", "model_calls"),
+    [
+        ("Where is authentication implemented?", True, "memory", "answered", 1),
+        (
+            "How does authentication refresh token rotation work?",
+            False,
+            "no_evidence",
+            "insufficient_evidence",
+            1,
+        ),
+        (
+            "Which payment webhook retries failures?",
+            True,
+            "no_evidence",
+            "insufficient_evidence",
+            0,
+        ),
+    ],
+)
+def test_memory_only_never_searches(
+    question, can_answer, expected_route, expected_status, model_calls
+):
+    generator = FakeAnswerGenerator(can_answer)
+    searcher = CountingSearcher()
+
+    result = run(question, "memory_only", generator, searcher)
+
+    assert result["route"] == expected_route
+    assert result["answer_status"] == expected_status
+    assert searcher.calls == 0
+    assert generator.calls == model_calls
+
+
+@pytest.mark.parametrize("strategy", ["cold_search", "memory_first"])
+def test_search_budget_applies_to_baseline_and_fallback(monkeypatch, strategy):
+    calls = []
+
+    def fake_cold_search(question, root, *, max_steps):
+        calls.append(max_steps)
+        return SearchResult(
+            citations=keyword_search(question, root).citations,
+            tool_calls=2,
+            steps=max_steps,
+            budget_exhausted=True,
+        )
+
+    monkeypatch.setattr(qa_graph, "cold_search", fake_cold_search)
+    request = QARequest(
+        repository_id="demo-repo",
+        question="Where is authentication implemented?",
+        strategy=strategy,
+        max_search_steps=4,
+    )
+    graph = build_qa_graph(
+        answer_generator=FakeAnswerGenerator(strategy == "cold_search", True),
+        max_search_steps=request.max_search_steps,
+    )
+
+    response = answer_question(request, graph=graph)
+
+    assert calls == [4]
+    assert response.answer_status == "answered"
+    assert response.usage.search_steps == 4
+    assert response.usage.search_budget_exhausted
 
 
 def test_graph_abstains_when_evidence_insufficient():
@@ -154,10 +266,6 @@ def test_answer_question_rejects_unknown_repository():
 
 
 def test_memory_first_without_memory_searches_code(tmp_path, monkeypatch):
-    from dataclasses import replace
-
-    from app.services import repositories
-
     monkeypatch.setattr(
         repositories,
         "DEMO_REPOSITORY",

@@ -12,12 +12,11 @@ from pathlib import Path
 
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 
-from app.models.qa import Citation
+from app.models.qa import DEFAULT_SEARCH_STEPS, Citation
 from app.services.llm import chat_model
 from app.services.qa import search_repo
 from app.services.repositories import list_source_files, resolve_repo_file
 
-MAX_STEPS = 12
 MAX_EVIDENCE = 12
 MAX_READ_LINES = 150
 MAX_GREP_MATCHES = 50
@@ -101,6 +100,8 @@ TOOLS = [
 class SearchResult:
     citations: list[Citation]
     tool_calls: int = 0
+    steps: int = 0
+    budget_exhausted: bool = False
 
 
 @dataclass
@@ -194,7 +195,7 @@ def cold_search(
     question: str,
     root: Path,
     model=None,
-    max_steps: int = MAX_STEPS,
+    max_steps: int = DEFAULT_SEARCH_STEPS,
 ) -> SearchResult:
     if model is None:
         model = chat_model().bind_tools(TOOLS)
@@ -202,9 +203,12 @@ def cold_search(
     tools = RepositoryTools(root)
     messages = [SystemMessage(SYSTEM_PROMPT), HumanMessage(question)]
     tool_calls = 0
+    steps = 0
+    budget_exhausted = False
 
     for _ in range(max_steps):
         reply = model.invoke(messages)
+        steps += 1
         messages.append(reply)
         if not reply.tool_calls:
             break
@@ -216,9 +220,17 @@ def cold_search(
                     tool_call_id=call["id"],
                 )
             )
+    else:
+        # The last turn still requested tools, so there was no stop signal.
+        budget_exhausted = steps > 0
 
     # Most recent reads come last and tend to be the most targeted.
-    return SearchResult(citations=tools.evidence[-MAX_EVIDENCE:], tool_calls=tool_calls)
+    return SearchResult(
+        citations=tools.evidence[-MAX_EVIDENCE:],
+        tool_calls=tool_calls,
+        steps=steps,
+        budget_exhausted=budget_exhausted,
+    )
 
 
 def keyword_search(question: str, root: Path) -> SearchResult:

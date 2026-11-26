@@ -13,6 +13,7 @@ recording latency, LLM calls, tokens and tool calls.
 """
 
 import logging
+from functools import partial
 from time import perf_counter
 from typing import Literal, TypedDict
 
@@ -21,14 +22,21 @@ from langgraph.graph import END, START, StateGraph
 from app.agents.cold_search import cold_search
 from app.models.answer import AnswerResult
 from app.models.memory import ArchitectureClaim
-from app.models.qa import NO_MEMORY_NOTE, Citation, QARequest, QAResponse
+from app.models.qa import (
+    DEFAULT_SEARCH_STEPS,
+    NO_MEMORY_NOTE,
+    Citation,
+    QARequest,
+    QAResponse,
+    QAStrategy,
+)
 from app.models.usage import QAUsage
 from app.services.answering import generate_grounded_answer
 from app.services.citation_validator import (
     validate_source_citations,
 )
-from app.services.qa import memory_citations
-from app.services.repositories import get_memory, get_repository
+from app.services.qa import checked_memory_claims
+from app.services.repositories import RepositoryConfig, get_memory, get_repository
 from app.services.retrieval import top_memory_claims
 from app.services.usage import track_usage
 
@@ -41,12 +49,15 @@ class QAState(TypedDict):
     # Input
     question: str
     repository_id: str
-    strategy: Literal["memory_first", "cold_search"]
+    strategy: QAStrategy
+    repository: RepositoryConfig
 
     # Memory retrieval, later replaced by search results on fallback
     claims: list[ArchitectureClaim]
     citations: list[Citation]
     tool_calls: int
+    search_steps: int
+    search_budget_exhausted: bool
     # memory_first was asked for, but no memory has been built yet
     memory_missing: bool
 
@@ -69,10 +80,16 @@ class QAState(TypedDict):
     ]
 
 
-def build_qa_graph(answer_generator=None, searcher=None):
+def build_qa_graph(
+    answer_generator=None,
+    searcher=None,
+    *,
+    max_search_steps: int = DEFAULT_SEARCH_STEPS,
+):
     """`searcher(question, root) -> SearchResult`; defaults to the cold-search agent."""
 
-    searcher = searcher or cold_search
+    if searcher is None:
+        searcher = partial(cold_search, max_steps=max_search_steps)
 
     def grounded_answer(
         state: QAState,
@@ -93,8 +110,7 @@ def build_qa_graph(answer_generator=None, searcher=None):
                 citations=[],
                 status="generation_error",
             )
-        root = get_repository(state["repository_id"]).root
-        return validate_source_citations(result, root)
+        return validate_source_citations(result, state["repository"].root)
 
     def answer_fields(result: AnswerResult) -> dict:
         return {
@@ -105,44 +121,46 @@ def build_qa_graph(answer_generator=None, searcher=None):
 
     # Node 1: Retrieve the top claims and re-read their evidence
     def retrieve_memory_node(state: QAState):
-
-        if state.get("strategy") == "cold_search":
-            return {"claims": [], "citations": []}
-
-        repository = get_repository(state["repository_id"])
+        repository = state.get("repository") or get_repository(state["repository_id"])
+        empty = {"repository": repository, "claims": [], "citations": []}
+        if state["strategy"] == "cold_search":
+            return empty
         if not repository.memory_file.is_file():
-            # Not onboarded yet (or still onboarding): search the code instead.
-            return {"claims": [], "citations": [], "memory_missing": True}
+            return {**empty, "memory_missing": True}
 
-        root = repository.root
-        memory = get_memory(state["repository_id"])
+        memory = get_memory(state["repository_id"], repository=repository)
+        if repository.commit is not None and memory.snapshot_id != repository.commit:
+            return empty
         claims = top_memory_claims(state["question"], memory, k=MEMORY_CLAIMS)
-
-        citations: list[Citation] = []
-        for claim in claims:
-            for citation in memory_citations(claim, root):
-                if citation not in citations:
-                    citations.append(citation)
-
-        return {"claims": claims, "citations": citations}
+        claims, citations = checked_memory_claims(
+            claims,
+            repository.root,
+            allow_unhashed=repository.repository_id == "demo-repo",
+        )
+        return {"repository": repository, "claims": claims, "citations": citations}
 
     def after_retrieval(state: QAState) -> str:
-        return "answer_from_memory" if state["citations"] else "search"
+        if state["citations"] or state["strategy"] == "memory_only":
+            return "answer_from_memory"
+        return "search"
 
     # Node 2: One LLM call that answers from memory or declines
     def answer_from_memory_node(state: QAState):
         result = grounded_answer(state, state["citations"], claims=state["claims"])
-        if result.status != "answered":
-            return {"answer_status": result.status}
-        return {"route": "memory", **answer_fields(result)}
+        if result.status == "answered":
+            return {"route": "memory", **answer_fields(result)}
+        if state["strategy"] == "memory_only":
+            return {"route": "no_evidence", **answer_fields(result)}
+        return {"answer_status": result.status}
 
     def after_memory_answer(state: QAState) -> str:
-        return END if state.get("route") == "memory" else "search"
+        if state["strategy"] == "memory_only" or state.get("route") == "memory":
+            return END
+        return "search"
 
     # Node 3: Search the repository (cold search, or memory-first fallback)
     def search_node(state: QAState):
-        root = get_repository(state["repository_id"]).root
-        result = searcher(state["question"], root)
+        result = searcher(state["question"], state["repository"].root)
 
         if not result.citations:
             route = "no_evidence"
@@ -154,6 +172,8 @@ def build_qa_graph(answer_generator=None, searcher=None):
         return {
             "citations": result.citations,
             "tool_calls": result.tool_calls,
+            "search_steps": result.steps,
+            "search_budget_exhausted": result.budget_exhausted,
             "route": route,
         }
 
@@ -187,8 +207,8 @@ def build_qa_graph(answer_generator=None, searcher=None):
 
 
 def answer_question(request: QARequest, graph=None) -> QAResponse:
-    get_repository(request.repository_id)  # 404 before spending any tokens
-    graph = graph or build_qa_graph()
+    repository = get_repository(request.repository_id)
+    graph = graph or build_qa_graph(max_search_steps=request.max_search_steps)
 
     started = perf_counter()
     with track_usage() as tracker:
@@ -197,6 +217,7 @@ def answer_question(request: QARequest, graph=None) -> QAResponse:
                 "question": request.question,
                 "repository_id": request.repository_id,
                 "strategy": request.strategy,
+                "repository": repository,
             }
         )
     route = state["route"]
@@ -214,7 +235,12 @@ def answer_question(request: QARequest, graph=None) -> QAResponse:
         elapsed_ms=(perf_counter() - started) * 1000,
         answer_status=state["answer_status"],
         usage=QAUsage(
-            **tracker.usage.model_dump(), tool_calls=state.get("tool_calls", 0)
+            **tracker.usage.model_dump(),
+            tool_calls=state.get("tool_calls", 0),
+            search_steps=state.get("search_steps", 0),
+            search_budget_exhausted=state.get("search_budget_exhausted", False),
         ),
-        note=NO_MEMORY_NOTE if state.get("memory_missing") else None,
+        note=NO_MEMORY_NOTE
+        if request.strategy == "memory_first" and state.get("memory_missing")
+        else None,
     )

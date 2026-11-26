@@ -13,3 +13,5 @@ class QAUsage(LLMUsage):
     """Usage for answering one question; tool_calls counts repository tool use."""
 
     tool_calls: int = Field(default=0, ge=0)
+    search_steps: int = Field(default=0, ge=0)
+    search_budget_exhausted: bool = False

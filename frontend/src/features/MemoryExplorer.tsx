@@ -8,7 +8,7 @@ export function MemoryExplorer({ memory, loading }: { memory: ArchitectureMemory
   if (!memory) return <Card className="p-8 text-sm text-slate-400">No architecture memory loaded. Check the backend connection.</Card>;
   return <div className="space-y-5 animate-enter">
     <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-      <div className="flex items-center gap-3"><span className="rounded-xl bg-blue-500/10 p-2.5"><Database className="size-5 text-blue-400"/></span><div><p className="text-sm font-semibold">Architecture memory</p><p className="text-xs text-slate-400">Claim-based knowledge store · demo data</p></div></div>
+      <div className="flex items-center gap-3"><span className="rounded-xl bg-blue-500/10 p-2.5"><Database className="size-5 text-blue-400"/></span><div><p className="text-sm font-semibold">Architecture memory</p><p className="text-xs text-slate-400">Verified source and claim status</p></div></div>
       <Badge><GitCommitHorizontal className="mr-1 size-3"/>{memory.snapshot_id}</Badge>
     </div>
     <div className="grid gap-4 md:grid-cols-2">

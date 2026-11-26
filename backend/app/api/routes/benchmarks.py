@@ -7,6 +7,6 @@ router = APIRouter(prefix="/benchmarks", tags=["benchmarks"])
 def benchmark_summary() -> dict:
     return {
         "available": False,
-        "message": "Evaluation integration pending; no benchmark measurements are available.",
+        "message": "No graded benchmark results are published in the app.",
         "metrics": [],
     }

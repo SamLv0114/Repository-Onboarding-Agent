@@ -18,6 +18,7 @@ from app.services.llm_sufficiency import (
 )
 from app.services.repositories import (
     REPO_ROOT,
+    content_hash,
     get_citation_excerpt,
     get_memory,
     get_repository,
@@ -31,21 +32,44 @@ logger = logging.getLogger(__name__)
 
 
 def memory_citations(
-    claim: ArchitectureClaim, root: Path = REPO_ROOT
+    claim: ArchitectureClaim, root: Path = REPO_ROOT, *, allow_unhashed: bool = False
 ) -> list[Citation]:
     citations: list[Citation] = []
     for pointer in claim.evidence:
         snippet = get_citation_excerpt(pointer, root)
-        if snippet is not None:
-            citations.append(
-                Citation(
-                    path=pointer.path,
-                    start_line=pointer.start_line,
-                    end_line=pointer.end_line,
-                    preview=snippet,
-                )
+        if snippet is None:
+            return []
+        if pointer.content_hash is None:
+            if not allow_unhashed:
+                return []
+        elif content_hash(snippet) != pointer.content_hash:
+            return []
+        citations.append(
+            Citation(
+                path=pointer.path,
+                start_line=pointer.start_line,
+                end_line=pointer.end_line,
+                preview=snippet,
             )
+        )
     return citations
+
+
+def checked_memory_claims(
+    claims: list[ArchitectureClaim], root: Path, *, allow_unhashed: bool = False
+) -> tuple[list[ArchitectureClaim], list[Citation]]:
+    verified = []
+    citations = []
+    for claim in claims:
+        if claim.status != "valid":
+            continue
+        evidence = memory_citations(claim, root, allow_unhashed=allow_unhashed)
+        if evidence:
+            verified.append(claim)
+            for citation in evidence:
+                if citation not in citations:
+                    citations.append(citation)
+    return verified, citations
 
 
 def search_repo(
@@ -85,14 +109,17 @@ def run_qa(request: QARequest) -> QAResponse:
     started = perf_counter()
     repository = get_repository(request.repository_id)
     root = repository.root
-    memory_missing = (
-        request.strategy == "memory_first" and not repository.memory_file.is_file()
-    )
-    if request.strategy == "memory_first" and not memory_missing:
-        memory = get_memory(request.repository_id)
+    memory_missing = not repository.memory_file.is_file()
+    if request.strategy != "cold_search" and not memory_missing:
+        memory = get_memory(request.repository_id, repository=repository)
         claim = best_memory_claim(request.question, memory)
-        if claim is not None:
-            citations = memory_citations(claim, root)
+        claims, citations = checked_memory_claims(
+            [claim] if claim else [],
+            root,
+            allow_unhashed=request.repository_id == "demo-repo",
+        )
+        if claims:
+            claim = claims[0]
 
             mode = os.getenv("QA_SUFFICIENCY_MODE", "keyword")
 
@@ -133,6 +160,16 @@ def run_qa(request: QARequest) -> QAResponse:
                     matched_claim_ids=[claim.claim_id],
                     elapsed_ms=(perf_counter() - started) * 1000,
                 )
+    if request.strategy == "memory_only":
+        return QAResponse(
+            repository_id=request.repository_id,
+            question=request.question,
+            answer="The architecture memory does not contain enough verified evidence.",
+            strategy_used="no_evidence",
+            answer_status="insufficient_evidence",
+            elapsed_ms=(perf_counter() - started) * 1000,
+        )
+
     # Live search
     citations = search_repo(request.question, root)
     route = "cold_search" if request.strategy == "cold_search" else "live_search"
@@ -148,5 +185,7 @@ def run_qa(request: QARequest) -> QAResponse:
         strategy_used=route,
         citations=citations,
         elapsed_ms=(perf_counter() - started) * 1000,
-        note=NO_MEMORY_NOTE if memory_missing else None,
+        note=NO_MEMORY_NOTE
+        if memory_missing and request.strategy == "memory_first"
+        else None,
     )

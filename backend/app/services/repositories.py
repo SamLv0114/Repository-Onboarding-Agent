@@ -13,6 +13,7 @@ import threading
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from fastapi import HTTPException
 
@@ -109,19 +110,28 @@ def update_added_entry(repository_id: str, **fields) -> dict:
     return entry
 
 
-def list_repositories() -> tuple[RepositoryConfig, ...]:
-    added = tuple(
-        RepositoryConfig(
-            repository_id=entry["repository_id"],
-            name=entry["name"],
-            root=RUNTIME_ROOT / "repos" / entry["repository_id"],
-            memory_file=RUNTIME_ROOT / "memory" / f"{entry['repository_id']}.json",
-            commit=entry.get("commit"),
-            url=entry["url"],
-            exclude=DEFAULT_EXCLUDE,
-        )
-        for entry in added_entries()
+def runtime_repository(entry: dict) -> RepositoryConfig:
+    repository_id = entry["repository_id"]
+    version = entry.get("active_version")
+    if version:
+        version_root = RUNTIME_ROOT / "versions" / repository_id / version
+        source, memory = version_root / "source", version_root / "memory.json"
+    else:
+        source = RUNTIME_ROOT / "repos" / repository_id
+        memory = RUNTIME_ROOT / "memory" / f"{repository_id}.json"
+    return RepositoryConfig(
+        repository_id=repository_id,
+        name=entry["name"],
+        root=source,
+        memory_file=memory,
+        commit=entry.get("commit"),
+        url=entry.get("url"),
+        exclude=DEFAULT_EXCLUDE,
     )
+
+
+def list_repositories() -> tuple[RepositoryConfig, ...]:
+    added = tuple(runtime_repository(entry) for entry in added_entries())
     return (DEMO_REPOSITORY, *pinned_repositories(), *added)
 
 
@@ -132,8 +142,11 @@ def get_repository(repository_id: str) -> RepositoryConfig:
     raise HTTPException(status_code=404, detail="Repository not found")
 
 
-def get_memory(repository_id: str) -> ArchitectureMemory:
-    repository = get_repository(repository_id)
+def get_memory(
+    repository_id: str, *, repository: RepositoryConfig | None = None
+) -> ArchitectureMemory:
+    if repository is None:
+        repository = get_repository(repository_id)
     if not repository.memory_file.is_file():
         raise HTTPException(
             status_code=404,
@@ -146,6 +159,21 @@ def get_memory(repository_id: str) -> ArchitectureMemory:
     if memory.repository_id != repository_id:
         raise HTTPException(status_code=404, detail="Repository not found")
     return memory
+
+
+def write_memory(path: Path, memory: ArchitectureMemory) -> None:
+    """Publish complete JSON even when a reader polls during a write."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, delete=False
+    ) as temporary:
+        staged = Path(temporary.name)
+        try:
+            temporary.write(memory.model_dump_json(indent=2, exclude_none=True) + "\n")
+            temporary.close()
+            staged.replace(path)
+        finally:
+            staged.unlink(missing_ok=True)
 
 
 def resolve_repo_file(relative_path: str, root: Path = REPO_ROOT) -> Path:

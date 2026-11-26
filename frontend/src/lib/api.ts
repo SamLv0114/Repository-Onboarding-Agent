@@ -1,7 +1,7 @@
-export type Strategy = "memory_first" | "cold_search";
+export type Strategy = "memory_first" | "cold_search" | "memory_only";
 export type RouteUsed = "memory" | "live_search" | "cold_search" | "no_evidence";
 
-export type RepositoryStatus = "ready" | "not_onboarded" | "queued" | "cloning" | "onboarding" | "failed";
+export type RepositoryStatus = "ready" | "not_onboarded" | "queued" | "cloning" | "onboarding" | "refreshing" | "failed";
 export interface Repository {
   repository_id: string;
   name: string;
@@ -12,6 +12,14 @@ export interface Repository {
   status: RepositoryStatus;
   progress?: { done: number; total: number } | null;
   error?: string | null;
+  can_refresh: boolean;
+  last_refresh?: {
+    base_commit: string;
+    valid_claims: number;
+    stale_claims: number;
+    unknown_claims: number;
+    rebuilt_files: number;
+  } | null;
 }
 export interface EvidencePointer { path: string; start_line: number; end_line: number; content_hash?: string }
 export interface ArchitectureClaim {
@@ -68,6 +76,9 @@ export const client = {
   health: () => api<{status: string}>("/health"),
   repositories: () => api<Repository[]>("/repositories"),
   repository: (id: string) => api<Repository>(`/repositories/${encodeURIComponent(id)}`),
+  refreshRepository: (id: string) => api<Repository>(`/repositories/${encodeURIComponent(id)}/refresh`, {
+    method: "POST",
+  }),
   addRepository: (url: string) => api<Repository>("/repositories", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url }),
