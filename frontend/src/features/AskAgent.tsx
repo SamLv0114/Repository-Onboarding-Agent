@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, BookOpen, CheckCircle2, Clock3, Code2, Database, FileCode2, GitFork, LoaderCircle, Search, Send, Sparkles, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -6,18 +6,47 @@ import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { client, type QAResponse, type Strategy } from "@/lib/api";
 
-const examples = [
-  "Where is authentication implemented?",
-  "Which lines raise PermissionError?",
-  "Where is database configuration defined?",
+interface Example { question: string; hint?: string }
+
+// What someone new to a repository usually asks first. Broad questions are
+// answered from the memory's repository-level overview claims.
+const GENERAL_EXAMPLES: Example[] = [
+  { question: "What does this repository do?" },
+  { question: "What is the overall architecture of this project?" },
+  { question: "How are the tests organized?" },
 ];
 
+const EXAMPLES: Record<string, Example[]> = {
+  "demo-repo": [
+    { question: "Where is authentication implemented?" },
+    { question: "Which lines raise PermissionError?" },
+    { question: "Where is database configuration defined?" },
+  ],
+  requests: [
+    ...GENERAL_EXAMPLES.slice(0, 2),
+    { question: "How does a request flow from requests.get to the HTTP adapter?" },
+    {
+      // From the SWE-QA benchmark: memory first fell back to search in all three repeats.
+      question: "Where in the codebase is the TooManyRedirects exception raised and what is the call chain that leads to its instantiation from the redirect handling logic?",
+      hint: "Detailed question: memory falls short and the code is searched (about 33k tokens in the benchmark)",
+    },
+  ],
+};
+
 export function AskAgent({ repositoryId, memoryAvailable }: { repositoryId: string; memoryAvailable: boolean }) {
-  const [question, setQuestion] = useState(examples[0]);
+  const examples = EXAMPLES[repositoryId] ?? GENERAL_EXAMPLES;
+  const [question, setQuestion] = useState(examples[0].question);
   const [strategy, setStrategy] = useState<Strategy>("memory_first");
   const [response, setResponse] = useState<QAResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // A new repository gets its own examples and a fresh result.
+  useEffect(() => {
+    setQuestion((EXAMPLES[repositoryId] ?? GENERAL_EXAMPLES)[0].question);
+    setResponse(null);
+    setError(null);
+  }, [repositoryId]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -67,7 +96,7 @@ export function AskAgent({ repositoryId, memoryAvailable }: { repositoryId: stri
       <div className="space-y-4">
         <Card className="p-5">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-200"><BookOpen className="size-4 text-blue-400"/>Example questions</div>
-          <div className="mt-4 space-y-2">{examples.map((item,i) => <button key={i} onClick={()=>setQuestion(item)} type="button" className="flex w-full items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/50 px-3.5 py-3 text-left text-sm text-slate-300 transition-colors hover:border-blue-700 hover:text-white"><span>{item}</span><ArrowRight className="size-3.5 shrink-0 text-slate-500"/></button>)}</div>
+          <div className="mt-4 space-y-2">{examples.map(item => <button key={item.question} onClick={()=>setQuestion(item.question)} type="button" className="flex w-full items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/50 px-3.5 py-3 text-left text-sm text-slate-300 transition-colors hover:border-blue-700 hover:text-white"><span><span className="line-clamp-3">{item.question}</span>{item.hint && <span className="mt-1.5 block text-xs text-slate-500">{item.hint}</span>}</span><ArrowRight className="size-3.5 shrink-0 text-slate-500"/></button>)}</div>
         </Card>
       </div>
     </div>
