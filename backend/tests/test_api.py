@@ -83,11 +83,24 @@ def test_insufficient_question_rejected():
     assert response.status_code == 422
 
 
-def test_benchmark_has_no_fabricated_numbers():
+def test_benchmark_serves_only_the_published_file(monkeypatch, tmp_path):
+    import json
+
+    from app.api.routes import benchmarks
+
+    missing = tmp_path / "missing.json"
+    monkeypatch.setattr(benchmarks, "PUBLISHED_RESULTS", missing)
     response = client.get("/api/benchmarks/summary")
     assert response.status_code == 200
     assert response.json()["available"] is False
-    assert response.json()["metrics"] == []
+    assert response.json()["results"] is None
+
+    published = tmp_path / "requests.json"
+    published.write_text(json.dumps({"published_on": "2026-01-01", "questions": 3}))
+    monkeypatch.setattr(benchmarks, "PUBLISHED_RESULTS", published)
+    body = client.get("/api/benchmarks/summary").json()
+    assert body["available"] is True
+    assert body["results"] == {"published_on": "2026-01-01", "questions": 3}
 
 
 def test_agent_engine_serves_graph_answers(monkeypatch):
