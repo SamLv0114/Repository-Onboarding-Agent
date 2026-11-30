@@ -149,6 +149,8 @@ def worksheet_xml(
     freeze: str | None = None,
     selected: bool = False,
     validation_ranges: list[str] = (),
+    choices: tuple[str, ...] = ("Y", "N"),
+    choices_help: str = "Enter Y (met) or N (not met).",
 ) -> str:
     tab = ' tabSelected="1"' if selected else ""
     view = f'<sheetView workbookViewId="0"{tab}'
@@ -175,9 +177,11 @@ def worksheet_xml(
         validations = (
             '<dataValidations count="1">'
             '<dataValidation type="list" allowBlank="1" showErrorMessage="1" '
-            'errorTitle="Y or N" error="Enter Y (met) or N (not met)." '
+            f'errorTitle="{escape(" or ".join(choices))}" '
+            f'error="{escape(choices_help)}" '
             f'sqref="{" ".join(validation_ranges)}">'
-            '<formula1>"Y,N"</formula1></dataValidation></dataValidations>'
+            f'<formula1>"{escape(",".join(choices))}"</formula1>'
+            "</dataValidation></dataValidations>"
         )
     return (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -512,6 +516,11 @@ def write_workbook(
         ),
         (CODE_SHEET, worksheet_xml(code_rows, [9, 4, 36, 10, 14, 13], freeze="A2")),
     ]
+    write_package(output, sheets)
+
+
+def write_package(output: Path, sheets: list[tuple[str, str]]) -> None:
+    """Zip (sheet name, worksheet XML) pairs into an .xlsx with STYLES."""
     sheet_type = "application/vnd.openxmlformats-officedocument.spreadsheetml"
     content_types = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
