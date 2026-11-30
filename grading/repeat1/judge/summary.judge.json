@@ -1,0 +1,32 @@
+{
+  "results_sha256": "b0728cf83e0e75e53be02fc5181b81bbae484d7c897c5931ebc0825b75d8eb7e",
+  "strategies": {
+    "cold_search": {
+      "attempted": 48,
+      "answered": 48,
+      "errors": 0,
+      "abstained_or_invalid": 0,
+      "checklist_accuracy": 0.5031,
+      "all_criteria_met_rate": 0.1875,
+      "citation_support_rate_among_answers": 0.875
+    },
+    "memory_first": {
+      "attempted": 48,
+      "answered": 48,
+      "errors": 0,
+      "abstained_or_invalid": 0,
+      "checklist_accuracy": 0.425,
+      "all_criteria_met_rate": 0.0833,
+      "citation_support_rate_among_answers": 0.7708
+    },
+    "memory_only": {
+      "attempted": 48,
+      "answered": 38,
+      "errors": 0,
+      "abstained_or_invalid": 10,
+      "checklist_accuracy": 0.3243,
+      "all_criteria_met_rate": 0.1042,
+      "citation_support_rate_among_answers": 0.7105
+    }
+  }
+}

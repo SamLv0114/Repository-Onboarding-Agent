@@ -1,0 +1,173 @@
+{
+  "repository": "requests",
+  "snapshot_id": "b25c87d7cb8d6a18a37fa12442b5f883f9e41741",
+  "application_commit": "54ffe68a229d4530a9f0a7f9e4a9c03751fdc0fc",
+  "answer_model": "gpt-4.1-mini",
+  "judge_model": "gemini-3.1-pro-preview",
+  "questions": 48,
+  "repeats": 3,
+  "max_search_steps": 12,
+  "published_on": "2026-11-30",
+  "strategies": {
+    "memory_first": {
+      "attempts": 144,
+      "answered": 144,
+      "routes": {
+        "memory": 107,
+        "live_search": 37
+      },
+      "mean_tokens": 7230,
+      "median_latency_s": 2.486,
+      "p95_latency_s": 20.405,
+      "search_budget_exhausted": 6,
+      "accuracy": 0.425,
+      "all_criteria_met": 0.0833,
+      "citation_support": 0.7708,
+      "graded_attempts": 48
+    },
+    "cold_search": {
+      "attempts": 144,
+      "answered": 144,
+      "routes": {
+        "cold_search": 144
+      },
+      "mean_tokens": 17383,
+      "median_latency_s": 14.092,
+      "p95_latency_s": 21.738,
+      "search_budget_exhausted": 27,
+      "accuracy": 0.5031,
+      "all_criteria_met": 0.1875,
+      "citation_support": 0.875,
+      "graded_attempts": 48
+    },
+    "memory_only": {
+      "attempts": 144,
+      "answered": 112,
+      "routes": {
+        "memory": 112,
+        "no_evidence": 32
+      },
+      "mean_tokens": 2016,
+      "median_latency_s": 2.192,
+      "p95_latency_s": 3.045,
+      "search_budget_exhausted": 0,
+      "accuracy": 0.3243,
+      "all_criteria_met": 0.1042,
+      "citation_support": 0.7105,
+      "graded_attempts": 48
+    }
+  },
+  "memory_build": {
+    "tokens": 217520,
+    "llm_calls": 51,
+    "elapsed_s": 38.95,
+    "tokens_saved_per_question": 10153.1,
+    "break_even_questions": 21.4
+  },
+  "accuracy_gap": {
+    "all_questions": {
+      "questions": 48,
+      "memory_first": 0.425,
+      "cold_search": 0.5031,
+      "difference": -0.0781,
+      "ci95": [
+        -0.1562,
+        -0.0052
+      ],
+      "memory_better": 8,
+      "memory_worse": 14
+    },
+    "memory_hits": {
+      "questions": 37,
+      "memory_first": 0.4072,
+      "cold_search": 0.5288,
+      "difference": -0.1216,
+      "ci95": [
+        -0.2162,
+        -0.0315
+      ],
+      "memory_better": 5,
+      "memory_worse": 14
+    }
+  },
+  "judge_validation": {
+    "answers": 30,
+    "criteria": 109,
+    "criteria_agreement": 0.8899,
+    "criteria_kappa": 0.7769,
+    "citation_support_agreement": 0.7333,
+    "judge_minus_human_score": 0.0233
+  },
+  "staleness": {
+    "base": "b25c87d7cb8d6a18a37fa12442b5f883f9e41741",
+    "target": "bc04dfd6dad4cb02cd92f5daa81eb562d280a761",
+    "claims": {
+      "valid": 217,
+      "stale": 19,
+      "unknown": 0
+    },
+    "labeled_claims": 50,
+    "stale_precision": 0.1053,
+    "valid_claims_outdated": {
+      "valid_other": 0,
+      "valid_changed": 0
+    },
+    "valid_claims_labeled": {
+      "valid_other": 15,
+      "valid_changed": 16
+    },
+    "memory_error_rate": 0.1,
+    "incremental_refresh": {
+      "llm_calls": 34,
+      "tokens": 185516,
+      "elapsed_s": 55.13
+    },
+    "full_rebuild": {
+      "llm_calls": 51,
+      "tokens": 220699,
+      "elapsed_s": 59.04
+    }
+  },
+  "sources": {
+    "benchmark_summary": {
+      "path": "backend/evals/results/requests-20261130-005003-561806.summary.json",
+      "sha256": "78331e080289d812abee4e4d8298957b9570b5c7edb523c787691dafa9cb579f"
+    },
+    "graded_results": {
+      "path": "backend/evals/results/requests-20261130-005003-561806-repeat1.jsonl",
+      "sha256": "b0728cf83e0e75e53be02fc5181b81bbae484d7c897c5931ebc0825b75d8eb7e"
+    },
+    "grading_key": {
+      "path": "grading/repeat1/grading-key.json",
+      "sha256": "04aee39d6c06e8fa69bc6cbdaf01f71b1bcdde946b78f25319446e5c847ec88c"
+    },
+    "judge_grades": {
+      "path": "grading/repeat1/judge/grading-sheet.judge.jsonl",
+      "sha256": "c5e53961b99c6fab35e917565454ff8e7ac592a4d49c6383bebc200b9721e88e"
+    },
+    "judge_log": {
+      "path": "grading/repeat1/judge/judge-log.jsonl",
+      "sha256": "d951958768f13f60cc03b0a5b0f07aea331bd093bdcce422b7900b7f27e4f38c"
+    },
+    "judge_audit": {
+      "path": "grading/repeat1/audit/agreement.json",
+      "sha256": "1739d9d94bbe33643e6c158e32be466036298eec6e11d27a44c9f03b9d6561c9"
+    },
+    "staleness_report": {
+      "path": "backend/evals/results/staleness/requests-v2.32.5-to-v2.33.0.json",
+      "sha256": "db229dd1a76b9930d5f4b97544105b0d51418ce7ede6de7afc59ed02dae13cd7"
+    },
+    "staleness_labels": {
+      "path": "grading/staleness-v2.33.0/score.json",
+      "sha256": "18693368edf27673dff237daa3d2112d25acd7aa362474675b14bb192310d5ee"
+    },
+    "refreshed_memory": {
+      "path": "backend/evals/results/staleness/requests-v2.33.0-refreshed.memory.json",
+      "sha256": "295700eeebdb97a339e430b787dc585bb6aedff460c86800459c5fd8e4942234"
+    },
+    "rebuilt_memory": {
+      "path": "backend/evals/results/staleness/requests-v2.33.0-full.memory.json",
+      "sha256": "644bae149bde519416fd20f70084e08dc017130e9de3dfc11a70b46a2e2774a5"
+    }
+  }
+}

@@ -1,7 +1,10 @@
+import json
+
 from langchain_core.messages import AIMessage
 
 from app.agents.cold_search import RepositoryTools, cold_search
-from app.models.answer import AnswerResult
+from app.models.answer import AnswerDraft, AnswerResult
+from app.services.answering import MAX_EVIDENCE, generate_grounded_answer
 from app.services.citation_validator import validate_source_citations
 from app.services.repositories import REPO_ROOT
 
@@ -44,6 +47,42 @@ def test_agent_collects_read_spans_as_evidence():
         AnswerResult(answer="x", citations=result.citations, status="answered")
     )
     assert validated.status == "answered"
+
+
+def test_agent_keeps_the_most_recent_reads_the_answer_step_accepts():
+    reads = [("src/auth.py", n) for n in range(1, 9)] + [
+        ("src/routes.py", n) for n in range(1, 4)
+    ]
+    model = ScriptedToolModel(
+        *(
+            {
+                "name": "read_file",
+                "args": {"path": path, "start_line": n, "end_line": n},
+            }
+            for path, n in reads
+        )
+    )
+
+    result = cold_search("anything", REPO_ROOT, model, max_steps=len(reads) + 1)
+
+    spans = [(c.path, c.start_line) for c in result.citations]
+    # The answer step keeps only the first MAX_EVIDENCE citations, so the
+    # search must hand over exactly the newest MAX_EVIDENCE reads, in order.
+    assert spans == reads[-MAX_EVIDENCE:]
+    answer = generate_grounded_answer(
+        "anything", result.citations, generator=CiteEverything()
+    )
+    assert answer.citations == result.citations
+
+
+class CiteEverything:
+    def invoke(self, messages):
+        evidence = json.loads(messages[-1][1])["evidence"]
+        return AnswerDraft(
+            can_answer=True,
+            answer="x",
+            evidence_ids=[item["id"] for item in evidence],
+        )
 
 
 def test_agent_stops_at_step_budget():

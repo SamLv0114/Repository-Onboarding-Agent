@@ -106,7 +106,12 @@ def attempt_order(
 
 
 def run_one(
-    repository_id: str, row: dict, strategy: str, repeat: int, max_search_steps: int
+    repository_id: str,
+    row: dict,
+    strategy: str,
+    repeat: int,
+    max_search_steps: int,
+    claim_summaries: bool = True,
 ) -> dict:
     record = {
         "question_index": row["index"],
@@ -122,7 +127,8 @@ def run_one(
                 question=row["question"],
                 strategy=strategy,
                 max_search_steps=max_search_steps,
-            )
+            ),
+            claim_summaries=claim_summaries,
         )
     except Exception as error:
         return {**record, "error": f"{type(error).__name__}: {error}"}
@@ -229,6 +235,12 @@ def main() -> None:
         "--max-search-steps", type=positive_integer, default=DEFAULT_SEARCH_STEPS
     )
     parser.add_argument("--output-dir", type=Path, default=RESULTS_DIR)
+    parser.add_argument(
+        "--no-claim-summaries",
+        dest="claim_summaries",
+        action="store_false",
+        help="Answer memory hits from cited source only, without claim text",
+    )
     args = parser.parse_args()
     strategies = tuple(args.strategies)
     if len(set(strategies)) != len(strategies):
@@ -267,7 +279,12 @@ def main() -> None:
             attempt_order(questions, strategies, args.repeats, args.seed), start=1
         ):
             record = run_one(
-                args.repository, row, strategy, repeat, args.max_search_steps
+                args.repository,
+                row,
+                strategy,
+                repeat,
+                args.max_search_steps,
+                args.claim_summaries,
             )
             records.append(record)
             file.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -291,6 +308,7 @@ def main() -> None:
         strategies=strategies,
         repeats=args.repeats,
         max_search_steps=args.max_search_steps,
+        claim_summaries=args.claim_summaries,
         seed=args.seed,
         results_file=output.name,
     )

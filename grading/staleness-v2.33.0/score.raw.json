@@ -1,0 +1,33 @@
+{
+  "labels": {
+    "stale": {
+      "Y": 16,
+      "N": 3,
+      "?": 0
+    },
+    "valid_other": {
+      "Y": 14,
+      "N": 1,
+      "?": 0
+    },
+    "valid_changed": {
+      "Y": 13,
+      "N": 3,
+      "?": 0
+    }
+  },
+  "stratum_sizes": {
+    "stale": 19,
+    "valid_changed": 149,
+    "valid_other": 68
+  },
+  "stale_precision": 0.15789473684210525,
+  "valid_outdated_rate": {
+    "valid_changed": 0.1875,
+    "valid_other": 0.06666666666666667
+  },
+  "estimated_outdated_valid_claims": 32.5,
+  "estimated_stale_recall": 0.0846,
+  "memory_errors_at_base": {},
+  "memory_error_rate_in_sample": 0.0
+}

@@ -1,0 +1,132 @@
+{
+  "answers": 30,
+  "criteria": 109,
+  "criteria_agreement": 0.8899,
+  "criteria_kappa": 0.7769,
+  "human_met_rate": 0.422,
+  "judge_met_rate": 0.4587,
+  "citation_support_agreement": 0.7333,
+  "mean_score_gap_judge_minus_human": 0.0233,
+  "disagreements": [
+    {
+      "grade_id": "A0011",
+      "criterion": 4,
+      "human": false,
+      "judge": true
+    },
+    {
+      "grade_id": "A0019",
+      "criterion": 3,
+      "human": false,
+      "judge": true
+    },
+    {
+      "grade_id": "A0019",
+      "criterion": 4,
+      "human": true,
+      "judge": false
+    },
+    {
+      "grade_id": "A0019",
+      "criterion": "citations_support",
+      "human": false,
+      "judge": true
+    },
+    {
+      "grade_id": "A0037",
+      "criterion": "citations_support",
+      "human": false,
+      "judge": true
+    },
+    {
+      "grade_id": "A0065",
+      "criterion": "citations_support",
+      "human": false,
+      "judge": true
+    },
+    {
+      "grade_id": "A0067",
+      "criterion": 1,
+      "human": false,
+      "judge": true
+    },
+    {
+      "grade_id": "A0067",
+      "criterion": 3,
+      "human": false,
+      "judge": true
+    },
+    {
+      "grade_id": "A0067",
+      "criterion": "citations_support",
+      "human": false,
+      "judge": true
+    },
+    {
+      "grade_id": "A0069",
+      "criterion": 3,
+      "human": false,
+      "judge": true
+    },
+    {
+      "grade_id": "A0069",
+      "criterion": "citations_support",
+      "human": false,
+      "judge": true
+    },
+    {
+      "grade_id": "A0075",
+      "criterion": "citations_support",
+      "human": false,
+      "judge": true
+    },
+    {
+      "grade_id": "A0078",
+      "criterion": 4,
+      "human": false,
+      "judge": true
+    },
+    {
+      "grade_id": "A0080",
+      "criterion": 1,
+      "human": true,
+      "judge": false
+    },
+    {
+      "grade_id": "A0080",
+      "criterion": "citations_support",
+      "human": false,
+      "judge": true
+    },
+    {
+      "grade_id": "A0115",
+      "criterion": 1,
+      "human": true,
+      "judge": false
+    },
+    {
+      "grade_id": "A0115",
+      "criterion": 3,
+      "human": true,
+      "judge": false
+    },
+    {
+      "grade_id": "A0117",
+      "criterion": 1,
+      "human": false,
+      "judge": true
+    },
+    {
+      "grade_id": "A0117",
+      "criterion": "citations_support",
+      "human": false,
+      "judge": true
+    },
+    {
+      "grade_id": "A0119",
+      "criterion": 4,
+      "human": false,
+      "judge": true
+    }
+  ]
+}

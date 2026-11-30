@@ -54,7 +54,71 @@ export interface QAResponse {
   usage?: QAUsage | null;
   note?: string | null;
 }
-export interface BenchmarkSummary { available: boolean; message: string; metrics: unknown[] }
+export interface StrategyResult {
+  attempts: number;
+  answered: number;
+  routes: Partial<Record<RouteUsed, number>>;
+  mean_tokens: number;
+  median_latency_s: number;
+  p95_latency_s: number;
+  search_budget_exhausted: number;
+  accuracy: number;
+  all_criteria_met: number;
+  citation_support: number | null;
+  graded_attempts: number;
+}
+export interface PairedGap {
+  questions: number;
+  memory_first: number;
+  cold_search: number;
+  difference: number;
+  ci95: [number, number];
+  memory_better: number;
+  memory_worse: number;
+}
+export interface RebuildCost { llm_calls: number; tokens: number; elapsed_s: number }
+export interface PublishedResults {
+  repository: string;
+  snapshot_id: string;
+  application_commit: string;
+  answer_model: string;
+  judge_model: string;
+  questions: number;
+  repeats: number;
+  max_search_steps: number;
+  published_on: string;
+  strategies: Record<Strategy, StrategyResult>;
+  memory_build: {
+    tokens: number;
+    llm_calls: number;
+    elapsed_s: number;
+    tokens_saved_per_question: number;
+    break_even_questions: number;
+  };
+  accuracy_gap: { all_questions: PairedGap; memory_hits: PairedGap };
+  judge_validation: {
+    answers: number;
+    criteria: number;
+    criteria_agreement: number;
+    criteria_kappa: number;
+    citation_support_agreement: number;
+    judge_minus_human_score: number;
+  };
+  staleness: {
+    base: string;
+    target: string;
+    claims: { valid: number; stale: number; unknown: number };
+    labeled_claims: number;
+    stale_precision: number;
+    valid_claims_outdated: Record<string, number>;
+    valid_claims_labeled: Record<string, number>;
+    memory_error_rate: number | null;
+    incremental_refresh: RebuildCost;
+    full_rebuild: RebuildCost;
+  };
+  sources: Record<string, { path: string; sha256: string }>;
+}
+export interface BenchmarkSummary { available: boolean; message: string; results: PublishedResults | null }
 
 const API_ROOT = import.meta.env.VITE_API_BASE_URL || "/api";
 

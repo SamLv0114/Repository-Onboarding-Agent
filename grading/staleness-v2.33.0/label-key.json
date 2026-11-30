@@ -1,0 +1,212 @@
+{
+  "report_sha256": "db229dd1a76b9930d5f4b97544105b0d51418ce7ede6de7afc59ed02dae13cd7",
+  "base_commit": "b25c87d7cb8d6a18a37fa12442b5f883f9e41741",
+  "target_commit": "bc04dfd6dad4cb02cd92f5daa81eb562d280a761",
+  "stratum_sizes": {
+    "stale": 19,
+    "valid_changed": 149,
+    "valid_other": 68
+  },
+  "items": {
+    "L001": {
+      "claim_id": "repository-005",
+      "stratum": "stale"
+    },
+    "L002": {
+      "claim_id": "src.requests.adapters-001",
+      "stratum": "stale"
+    },
+    "L003": {
+      "claim_id": "src.requests.compat-004",
+      "stratum": "valid_other"
+    },
+    "L004": {
+      "claim_id": "tests.test_requests-031",
+      "stratum": "valid_changed"
+    },
+    "L005": {
+      "claim_id": "tests.conftest-003",
+      "stratum": "valid_other"
+    },
+    "L006": {
+      "claim_id": "src.requests.cookies-004",
+      "stratum": "valid_other"
+    },
+    "L007": {
+      "claim_id": "tests.test_adapters-001",
+      "stratum": "valid_other"
+    },
+    "L008": {
+      "claim_id": "src.requests.adapters-005",
+      "stratum": "stale"
+    },
+    "L009": {
+      "claim_id": "src.requests.models-013",
+      "stratum": "valid_changed"
+    },
+    "L010": {
+      "claim_id": "src.requests.models-001",
+      "stratum": "stale"
+    },
+    "L011": {
+      "claim_id": "src.requests.utils-012",
+      "stratum": "valid_changed"
+    },
+    "L012": {
+      "claim_id": "tests.test_requests-027",
+      "stratum": "stale"
+    },
+    "L013": {
+      "claim_id": "src.requests.sessions-012",
+      "stratum": "valid_changed"
+    },
+    "L014": {
+      "claim_id": "src.requests.auth-002",
+      "stratum": "stale"
+    },
+    "L015": {
+      "claim_id": "src.requests.utils-001",
+      "stratum": "stale"
+    },
+    "L016": {
+      "claim_id": "tests.test_testserver-001",
+      "stratum": "valid_changed"
+    },
+    "L017": {
+      "claim_id": "src.requests.status_codes-004",
+      "stratum": "valid_other"
+    },
+    "L018": {
+      "claim_id": "tests.test_requests-003",
+      "stratum": "valid_changed"
+    },
+    "L019": {
+      "claim_id": "tests.test_requests-029",
+      "stratum": "valid_changed"
+    },
+    "L020": {
+      "claim_id": "src.requests.certs-001",
+      "stratum": "stale"
+    },
+    "L021": {
+      "claim_id": "src.requests.packages-002",
+      "stratum": "valid_other"
+    },
+    "L022": {
+      "claim_id": "src.requests.cookies-001",
+      "stratum": "valid_other"
+    },
+    "L023": {
+      "claim_id": "tests.utils-002",
+      "stratum": "valid_other"
+    },
+    "L024": {
+      "claim_id": "src.requests.help-001",
+      "stratum": "stale"
+    },
+    "L025": {
+      "claim_id": "src.requests.cookies-005",
+      "stratum": "valid_other"
+    },
+    "L026": {
+      "claim_id": "src.requests.__init__-001",
+      "stratum": "stale"
+    },
+    "L027": {
+      "claim_id": "src.requests.utils-007",
+      "stratum": "valid_changed"
+    },
+    "L028": {
+      "claim_id": "tests.test_requests-013",
+      "stratum": "stale"
+    },
+    "L029": {
+      "claim_id": "tests.testserver.server-003",
+      "stratum": "valid_other"
+    },
+    "L030": {
+      "claim_id": "src.requests.sessions-010",
+      "stratum": "valid_changed"
+    },
+    "L031": {
+      "claim_id": "tests.__init__-003",
+      "stratum": "valid_other"
+    },
+    "L032": {
+      "claim_id": "tests.conftest-002",
+      "stratum": "valid_other"
+    },
+    "L033": {
+      "claim_id": "src.requests.utils-004",
+      "stratum": "stale"
+    },
+    "L034": {
+      "claim_id": "src.requests.sessions-005",
+      "stratum": "stale"
+    },
+    "L035": {
+      "claim_id": "src.requests.__version__-001",
+      "stratum": "stale"
+    },
+    "L036": {
+      "claim_id": "tests.test_requests-012",
+      "stratum": "valid_changed"
+    },
+    "L037": {
+      "claim_id": "src.requests.utils-005",
+      "stratum": "stale"
+    },
+    "L038": {
+      "claim_id": "src.requests.__version__-003",
+      "stratum": "valid_changed"
+    },
+    "L039": {
+      "claim_id": "src.requests.exceptions-004",
+      "stratum": "valid_changed"
+    },
+    "L040": {
+      "claim_id": "src.requests.packages-004",
+      "stratum": "valid_other"
+    },
+    "L041": {
+      "claim_id": "src.requests.structures-003",
+      "stratum": "valid_other"
+    },
+    "L042": {
+      "claim_id": "tests.test_requests-008",
+      "stratum": "valid_changed"
+    },
+    "L043": {
+      "claim_id": "src.requests.__version__-002",
+      "stratum": "stale"
+    },
+    "L044": {
+      "claim_id": "repository-003",
+      "stratum": "stale"
+    },
+    "L045": {
+      "claim_id": "src.requests.cookies-010",
+      "stratum": "valid_other"
+    },
+    "L046": {
+      "claim_id": "src.requests.__init__-002",
+      "stratum": "stale"
+    },
+    "L047": {
+      "claim_id": "tests.test_requests-001",
+      "stratum": "stale"
+    },
+    "L048": {
+      "claim_id": "src.requests.adapters-010",
+      "stratum": "valid_changed"
+    },
+    "L049": {
+      "claim_id": "tests.test_lowlevel-002",
+      "stratum": "valid_changed"
+    },
+    "L050": {
+      "claim_id": "tests.test_requests-036",
+      "stratum": "valid_changed"
+    }
+  }
+}

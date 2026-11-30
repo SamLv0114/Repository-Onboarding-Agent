@@ -13,11 +13,11 @@ from pathlib import Path
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 
 from app.models.qa import DEFAULT_SEARCH_STEPS, Citation
+from app.services.answering import MAX_EVIDENCE
 from app.services.llm import chat_model
 from app.services.qa import search_repo
 from app.services.repositories import list_source_files, resolve_repo_file
 
-MAX_EVIDENCE = 12
 MAX_READ_LINES = 150
 MAX_GREP_MATCHES = 50
 MAX_LIST_ENTRIES = 200
@@ -224,7 +224,9 @@ def cold_search(
         # The last turn still requested tools, so there was no stop signal.
         budget_exhausted = steps > 0
 
-    # Most recent reads come last and tend to be the most targeted.
+    # Most recent reads come last and tend to be the most targeted. Cap at the
+    # answer step's limit: it keeps the first MAX_EVIDENCE citations it gets,
+    # so handing it more would drop the newest reads instead of the oldest.
     return SearchResult(
         citations=tools.evidence[-MAX_EVIDENCE:],
         tool_calls=tool_calls,

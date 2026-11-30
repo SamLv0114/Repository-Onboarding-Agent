@@ -94,6 +94,13 @@ def top_memory_claims(
         reverse=True,
     )
 
+    if not scored:
+        # Nothing matched: broad questions ("What does this repository do?")
+        # lose every term to the stop words. The repository-level claims are
+        # the overview, so offer those; the answer step still declines, and
+        # the graph searches, if they don't cover the question.
+        return [claim for claim, _ in candidates if claim.level == "repository"][:k]
+
     return [claim for _, claim in scored[:k]]
 
 
