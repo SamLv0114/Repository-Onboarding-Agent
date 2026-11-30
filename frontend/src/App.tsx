@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, BookMarked, Braces, ChevronDown, CircleHelp, Code2, Database, Github, Layers3, LayoutDashboard, Menu, MessageSquareText, PanelLeftClose, ShieldCheck, X } from "lucide-react";
+import { Activity, BookMarked, Braces, ChevronDown, CircleHelp, Code2, Database, Github, Layers3, LayoutDashboard, Menu, MessageSquareText, ShieldCheck, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AddRepository } from "@/features/AddRepository";
 import { AskAgent } from "@/features/AskAgent";
@@ -61,8 +61,7 @@ function App() {
       </div>
       <div className="px-4 pt-7"><p className="eyebrow px-3">WORKSPACE</p><nav className="mt-3 space-y-1" aria-label="Main navigation">{navigation.map(item=>{
         const Icon=item.icon;return <button type="button" key={item.id} onClick={()=>{setTab(item.id);setMobileMenu(false)}} className={`group flex w-full items-start gap-3 rounded-xl px-3.5 py-3.5 text-left transition ${tab===item.id ? "bg-blue-600/12 text-white ring-1 ring-blue-500/20" : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"}`}><Icon className={`mt-0.5 size-4 shrink-0 ${tab===item.id ? "text-blue-400" : "text-slate-500"}`}/><span><span className="block text-sm font-medium">{item.title}</span><span className="mt-1 block text-[11px] text-slate-500">{item.desc}</span></span></button>})}</nav></div>
-      <div className="mt-8 px-4"><p className="eyebrow px-3">PROJECT STATUS</p><div className="mt-3 rounded-xl border border-slate-800 bg-slate-900/50 p-4"><div className="flex items-center justify-between"><span className="text-xs text-slate-300">Phase 01 / Foundation</span><span className="text-[11px] text-blue-300">In progress</span></div><div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-800"><div className="h-full w-1/6 rounded-full bg-blue-500"/></div><p className="mt-3 text-[11px] leading-5 text-slate-500">Memory contract · QA routing · source citations</p></div></div>
-      <div className="mt-auto px-4 pb-6 pt-5"><div className="flex items-center gap-2 rounded-xl bg-slate-900/70 px-4 py-3 text-xs text-slate-500"><ShieldCheck className="size-4 text-emerald-400"/><span>Local development mode</span></div><div className="mt-4 flex items-center justify-between px-2 text-[11px] text-slate-600"><span>v0.1.0</span><span>October 2026</span></div></div>
+      <div className="mt-auto px-4 pb-6 pt-5"><div className="flex items-center gap-2 rounded-xl bg-slate-900/70 px-4 py-3 text-xs text-slate-500"><ShieldCheck className="size-4 text-emerald-400"/><span>Local development mode</span></div><div className="mt-4 flex items-center justify-between px-2 text-[11px] text-slate-600"><span>v0.1.2</span><span>October 2026</span></div></div>
     </aside>
     <main className="min-w-0 flex-1">
       <header className="flex h-[86px] items-center justify-between border-b border-slate-800/80 px-5 sm:px-8 lg:px-10">
@@ -86,7 +85,7 @@ function App() {
         )}
         {tab === "memory" && <MemoryExplorer memory={memory} loading={memoryLoading}/>}
         {tab === "benchmark" && <BenchmarkView summary={benchmarks}/>}
-        <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-5 text-xs text-slate-600"><p>AMS 691 · Repository Onboarding Agent · Development scaffold</p><p className="flex items-center gap-2"><PanelLeftClose className="size-3.5"/> Designed for explainable, evidence-linked QA</p></footer>
+        <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-5 text-xs text-slate-600"><p>RepoLens · Repository Onboarding Agent · AMS 691 Course Project</p><p>Source-grounded answers with cited evidence</p></footer>
       </div>
     </main>
   </div>;
