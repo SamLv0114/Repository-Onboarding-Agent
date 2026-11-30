@@ -85,8 +85,13 @@ def build_qa_graph(
     searcher=None,
     *,
     max_search_steps: int = DEFAULT_SEARCH_STEPS,
+    claim_summaries: bool = True,
 ):
-    """`searcher(question, root) -> SearchResult`; defaults to the cold-search agent."""
+    """`searcher(question, root) -> SearchResult`; defaults to the cold-search agent.
+
+    With `claim_summaries=False` a memory hit is answered from the claims'
+    source evidence alone, without the claims' own text (an ablation).
+    """
 
     if searcher is None:
         searcher = partial(cold_search, max_steps=max_search_steps)
@@ -146,7 +151,11 @@ def build_qa_graph(
 
     # Node 2: One LLM call that answers from memory or declines
     def answer_from_memory_node(state: QAState):
-        result = grounded_answer(state, state["citations"], claims=state["claims"])
+        result = grounded_answer(
+            state,
+            state["citations"],
+            claims=state["claims"] if claim_summaries else None,
+        )
         if result.status == "answered":
             return {"route": "memory", **answer_fields(result)}
         if state["strategy"] == "memory_only":
@@ -206,9 +215,13 @@ def build_qa_graph(
     return builder.compile()
 
 
-def answer_question(request: QARequest, graph=None) -> QAResponse:
+def answer_question(
+    request: QARequest, graph=None, *, claim_summaries: bool = True
+) -> QAResponse:
     repository = get_repository(request.repository_id)
-    graph = graph or build_qa_graph(max_search_steps=request.max_search_steps)
+    graph = graph or build_qa_graph(
+        max_search_steps=request.max_search_steps, claim_summaries=claim_summaries
+    )
 
     started = perf_counter()
     with track_usage() as tracker:

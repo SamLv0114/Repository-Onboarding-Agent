@@ -1,3 +1,4 @@
+import json
 import shutil
 from dataclasses import replace
 
@@ -306,3 +307,30 @@ def test_note_is_empty_when_memory_exists():
     )
 
     assert response.note is None
+
+
+def test_memory_answer_can_omit_claim_summaries():
+    class Recording(FakeAnswerGenerator):
+        def __init__(self):
+            super().__init__(True)
+            self.payloads = []
+
+        def invoke(self, messages):
+            self.payloads.append(json.loads(messages[-1][1]))
+            return super().invoke(messages)
+
+    state = {
+        "question": "Where is authentication implemented?",
+        "repository_id": "demo-repo",
+        "strategy": "memory_first",
+    }
+    with_claims, without_claims = Recording(), Recording()
+    build_qa_graph(with_claims, CountingSearcher()).invoke(state)
+    result = build_qa_graph(
+        without_claims, CountingSearcher(), claim_summaries=False
+    ).invoke(state)
+
+    assert "memory_claims" in with_claims.payloads[0]
+    assert "memory_claims" not in without_claims.payloads[0]
+    assert without_claims.payloads[0]["evidence"] == with_claims.payloads[0]["evidence"]
+    assert result["route"] == "memory"
