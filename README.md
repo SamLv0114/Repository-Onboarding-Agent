@@ -7,12 +7,38 @@ A research prototype that learns a repository once and answers questions using s
 - **Shared:** Architecture Memory JSON Schema and API contracts
 - **Evaluation:** Pinned SWE-QA questions, reproducible run metadata, and blinded checklist grading.
 
-The committed Requests pilot includes token counts and latency for 10 questions. Those answers have not been graded for correctness. The offline `demo-repo` is a separate synthetic test fixture.
+The final results compare three strategies on the 48 SWE-QA questions for Requests v2.32.5 (432 attempts). Answers from the first repeat are graded, and the staleness checker is evaluated on the v2.33.0 release. The app's **Benchmark** page shows the results. The offline `demo-repo` is a separate synthetic test fixture.
 
-## Prerequisites
+## Repository and frozen version
 
-- Python 3.11+ (3.12 recommended) and uv
-- Node.js 20.19+ or 22.12+ and pnpm (Vite requirements may change; use a supported Node LTS)
+- Repository: https://github.com/SamLv0114/Repository-Onboarding-Agent
+- Frozen version for the final report: `main` at `bb6c4ed` (merge of PR #6). Later commits change only documentation.
+- Benchmark code: the reported runs used application commit `54ffe68` with a clean tree. Each `*.summary.json` file records that commit together with the memory and dataset SHA-256.
+- Evaluated repository: `psf/requests` v2.32.5, commit `b25c87d7cb8d6a18a37fa12442b5f883f9e41741`, pinned in `backend/data/repos.json`. The staleness study targets v2.33.0, commit `bc04dfd6dad4cb02cd92f5daa81eb562d280a761`.
+
+## Architecture and execution path
+
+Onboarding runs once per repository snapshot:
+
+1. `app/onboarding/explore.py` lists source files and reads the README and recent history. It cuts files into chunks of at most 400 lines at definition boundaries.
+2. `app/onboarding/generate.py` makes one model call per chunk to write claims. It keeps only evidence ranges that lie inside the chunk, then stores a SHA-256 for each range. A final call writes repository-level claims, with help from the Python call graph in `app/onboarding/call_graph.py`.
+3. The memory is saved as `backend/data/memory/<repo>@<commit>.json` together with its build cost.
+
+Each question follows the LangGraph in `app/agents/qa_graph.py`:
+
+1. `retrieve_memory` ranks claims (`app/services/retrieval.py`) and re-reads their evidence, dropping any claim whose hash no longer matches.
+2. `answer_from_memory` makes one model call (`app/services/answering.py`) that either answers with cited evidence IDs or declines.
+3. On a decline, `search` runs the tool agent in `app/agents/cold_search.py` (`list_dir`, `grep`, `read_file`; 12 steps by default), then `generate_answer` answers from what it read.
+4. `app/services/citation_validator.py` re-reads every cited span before the answer is returned.
+
+`cold_search` skips steps 1–2, and `memory_only` stops after step 2. After a code change, `app/services/staleness.py` compares the evidence across two commits and marks each claim valid, stale or unknown. Then `app/onboarding/refresh.py` rebuilds the changed files and their direct callers.
+
+## Environment and dependencies
+
+- Python 3.11+ (tested with 3.12.14) and uv. Dependencies are locked in `backend/uv.lock`: LangGraph 1.2.16, langchain-openai 1.7.2, openai 3.35.1, FastAPI 0.146.0 and Pydantic 2.14.1.
+- Node.js 20.19+ or 22.12+ (tested with 24.19.0) and pnpm for the frontend.
+- `backend/.env` needs `OPENAI_API_KEY` for onboarding and answering (`LLM_MODEL` defaults to `gpt-4.1-mini`). The LLM judge also needs `GEMINI_API_KEY`. Without keys, set `QA_ENGINE=demo` to use the offline keyword demo; the test suite does not need keys.
+- The reported runs used a MacBook Pro (Apple M4, 24 GB) on macOS 26.5. Latency includes network time to the OpenAI API.
 
 ## Run backend
 
@@ -73,25 +99,75 @@ uv run python -m scripts.refresh_memory requests \
 
 Refresh rebuilds changed and added source files and files containing affected direct callers identified by the Python call graph. It reuses verified file claims elsewhere and rebuilds the repository summary. The graph covers statically resolvable calls; dynamic dispatch is outside its scope.
 
-## Run and grade the benchmark
+## Reproduce the results
+
+All commands run from `backend/`. Every result in the final report is committed, so steps 2–5 can be checked against the saved files without making any model calls.
+
+**1. Benchmark (cost, latency, routes).** This step needs `OPENAI_API_KEY`.
 
 ```bash
-cd backend
-uv run python -m evals.run_memory_vs_cold --repeats 3 --max-search-steps 12
+uv run python -m scripts.fetch_repos
+uv run python -m evals.run_memory_vs_cold --repeats 3 --max-search-steps 12 --seed 0
 ```
 
-The runner compares all 48 Requests questions in `memory_first`, `cold_search`, and `memory_only`. It verifies the pinned source and records per-answer citations, token counts, latency, and search-budget exhaustion. Use `--limit 10` for a smoke run, and a higher `--max-search-steps` to check how sensitive the comparison is to the search budget. Running the benchmark requires a configured model.
+The runner asks all 48 questions with `memory_first`, `cold_search` and `memory_only`, in an order shuffled by the seed. It checks that the checkout matches the pinned commit and that the application tree is clean. Our run is `evals/results/requests-20261130-005003-561806.jsonl` with its `.summary.json`. Use `--limit 10` for a smoke run.
 
-Use the following commands to grade the saved pilot without model calls. The same workflow accepts a full benchmark JSONL; the default rubric covers all 48 questions.
+**2. Blind grading of repeat 1.** The judge step needs `GEMINI_API_KEY`.
 
 ```bash
-PILOT=evals/results/requests-20261022-124045.jsonl
-uv run python -m evals.grade_answers prepare "$PILOT" --output-dir /tmp/requests-pilot-grades
-# Give only grading-sheet.jsonl to the reviewer. Mark each criterion and citation support true or false.
-uv run python -m evals.grade_answers summarize "$PILOT" \
-  --sheet /tmp/requests-pilot-grades/grading-sheet.jsonl \
-  --key /tmp/requests-pilot-grades/grading-key.json
+RUN=evals/results/requests-20261130-005003-561806-repeat1.jsonl
+# The repeat-1 file is the full run filtered to repeat 1, byte for byte:
+uv run python -c "import json,sys; sys.stdout.writelines(l for l in open('evals/results/requests-20261130-005003-561806.jsonl') if json.loads(l)['repeat'] == 1)" > "$RUN"
+uv run python -m evals.grade_answers prepare "$RUN" --output-dir ../grading/repeat1
+uv run python -m evals.llm_judge judge ../grading/repeat1/grading-sheet.jsonl \
+  --output ../grading/repeat1/judge/grading-sheet.judge.jsonl \
+  --log ../grading/repeat1/judge/judge-log.jsonl
+uv run python -m evals.grade_answers summarize "$RUN" \
+  --sheet ../grading/repeat1/judge/grading-sheet.judge.jsonl \
+  --key ../grading/repeat1/grading-key.json
 ```
+
+The rubric is `evals/data/requests_rubric.json` and holds 168 criteria for the 48 questions. The reviewer sees only `grading-sheet.jsonl`, which hides strategy and route. `python -m evals.grading_spreadsheet export|import` converts a sheet to and from Excel for human graders.
+
+**3. Judge audit.** A person grades a random sample of 30 answers without seeing the judge's grades. Agreement is then computed against the judge:
+
+```bash
+uv run python -m evals.llm_judge sample ../grading/repeat1/grading-sheet.jsonl \
+  --size 30 --output-dir ../grading/repeat1/audit
+uv run python -m evals.llm_judge agreement ../grading/repeat1/audit/audit.filled.jsonl \
+  ../grading/repeat1/judge/grading-sheet.judge.jsonl
+```
+
+Result: `grading/repeat1/audit/agreement.json` (89.0% agreement, κ = 0.777).
+
+**4. Staleness and refresh (Requests v2.32.5 → v2.33.0).** The checker makes no model calls; the refresh and rebuild do.
+
+```bash
+git -C data/repos/requests fetch origin tag v2.33.0
+uv run python -m scripts.check_staleness requests --target v2.33.0 \
+  --output evals/results/staleness/requests-v2.32.5-to-v2.33.0.json
+uv run python -m evals.staleness_labels prepare \
+  evals/results/staleness/requests-v2.32.5-to-v2.33.0.json --output-dir ../grading/staleness-v2.33.0
+# A person fills labels.xlsx without seeing the checker's verdicts.
+uv run python -m evals.staleness_labels score ../grading/staleness-v2.33.0/labels.xlsx \
+  --key ../grading/staleness-v2.33.0/label-key.json
+git -C data/repos/requests worktree add --detach /tmp/requests-v2.33.0 v2.33.0
+uv run python -m scripts.refresh_memory requests --source-root /tmp/requests-v2.33.0 \
+  --output evals/results/staleness/requests-v2.33.0-refreshed.memory.json
+# Full rebuild of the same checkout, for comparison:
+uv run python -c "from pathlib import Path; from app.onboarding.generate import build_memory; m = build_memory('requests', Path('/tmp/requests-v2.33.0'), exclude=('docs/*', 'setup.py')); Path('evals/results/staleness/requests-v2.33.0-full.memory.json').write_text(m.model_dump_json(indent=2))"
+```
+
+**5. Ablation.** This runs repeat 1 without claim text and is graded like step 2. Our run is `evals/results/requests-20261130-041025-268383.jsonl`, with its grades in `grading/no-claim-summaries/`.
+
+```bash
+uv run python -m evals.run_memory_vs_cold --repeats 1 --no-claim-summaries \
+  --strategies memory_first memory_only
+```
+
+**6. Published summary.** `uv run python -m evals.publish` collects steps 1–4 into `data/benchmarks/requests.json`. That file is what the app's Benchmark page shows, and it includes paired bootstrap CIs (10,000 resamples, seed 0) and the SHA-256 of every source file.
+
+Model outputs vary between runs even at temperature 0. A rerun repeats the procedure, but its numbers will only land near ours; the committed files reproduce the report's tables exactly.
 
 ## Run frontend (second terminal)
 
@@ -116,6 +192,42 @@ And to verify frontend types/build after dependencies are installed:
 cd frontend
 pnpm run build
 ```
+
+## Verification and ownership
+
+**Verification**
+
+- `uv run pytest -q` runs 106 backend tests offline, with no API keys. The tests cover:
+  - chunking and the call graph;
+  - citation validation;
+  - every QA graph route and the ordering of cold-search evidence;
+  - staleness on local Git repositories (moved, edited, deleted and renamed evidence);
+  - refresh, ingestion, grading, and the judge's reply parser.
+- `pnpm run build` type-checks and builds the frontend.
+- Each benchmark summary records the application commit, the repository snapshot, and the SHA-256 of the memory and the dataset.
+- `grade_answers summarize` refuses a results file whose hash differs from the one in its grading key.
+- `data/benchmarks/requests.json` lists the SHA-256 of every file that its numbers come from.
+- In all 432 benchmark attempts, every returned citation was re-read from the pinned source. One `memory_only` answer whose citations could not be validated was withheld.
+- Human checks: one team member graded a blind sample of 30 answers to audit the LLM judge (`grading/repeat1/audit/`). They also labeled 50 claims for the staleness study (`grading/staleness-v2.33.0/`).
+
+**Ownership** (from the Git history)
+
+- **Baoduo Lv**:
+  - onboarding: exploration, claim generation and the Python call graph;
+  - GitHub ingestion;
+  - the cold-search agent;
+  - the staleness checker and incremental refresh;
+  - the first benchmark runner, the grading workflow and the rubric.
+- **Zijie Luo**:
+  - the project scaffold, API contracts and schemas;
+  - the memory-first QA graph and grounded answering;
+  - the evaluation fixes before the final run;
+  - the spreadsheet grading, the Gemini judge and the human audit;
+  - staleness labeling;
+  - the final benchmark, staleness and ablation runs;
+  - the published results and the app's Benchmark page.
+
+A coding agent helped implement parts of refresh and the evaluation tooling, and reviewed the pipeline before the final run. Every change is covered by the tests above.
 
 ## Current API
 
