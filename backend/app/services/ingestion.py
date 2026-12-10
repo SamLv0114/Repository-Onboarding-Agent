@@ -342,6 +342,10 @@ def run_refresh(repository_id: str, clone_url: str | None = None, **build_option
                     claim.status == "unknown" for claim in result.report.claims
                 ),
                 rebuilt_files=len(result.rebuilt_files),
+                dependency_changes=result.report.dependency_changes,
+                dependency_review_claims=sum(
+                    bool(claim.dependency_review) for claim in result.report.claims
+                ),
             ).model_dump(),
         )
         activated = True

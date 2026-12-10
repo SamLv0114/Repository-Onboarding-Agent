@@ -36,7 +36,7 @@ const EXAMPLES: Record<string, Example[]> = {
 export function AskAgent({ repositoryId, memoryAvailable }: { repositoryId: string; memoryAvailable: boolean }) {
   const examples = EXAMPLES[repositoryId] ?? GENERAL_EXAMPLES;
   const [question, setQuestion] = useState(examples[0].question);
-  const [strategy, setStrategy] = useState<Strategy>("memory_first");
+  const [strategy, setStrategy] = useState<Strategy>("targeted_memory_first");
   const [response, setResponse] = useState<QAResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,16 +72,20 @@ export function AskAgent({ repositoryId, memoryAvailable }: { repositoryId: stri
           </div>
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">Retrieval strategy</p>
-            <div className="grid gap-2 rounded-xl bg-slate-950/80 p-1.5 border border-slate-800 sm:grid-cols-3">
-              <button type="button" onClick={()=>setStrategy("memory_first")} className={`rounded-lg px-3 py-3 text-left transition-colors ${strategy === "memory_first" ? "bg-slate-800 text-white shadow-sm" : "text-slate-400 hover:text-white"}`}>
+            <div className="grid gap-2 rounded-xl bg-slate-950/80 p-1.5 border border-slate-800 sm:grid-cols-2">
+              <button type="button" aria-pressed={strategy === "targeted_memory_first"} onClick={()=>setStrategy("targeted_memory_first")} className={`rounded-lg px-3 py-3 text-left transition-colors ${strategy === "targeted_memory_first" ? "bg-slate-800 text-white shadow-sm" : "text-slate-400 hover:text-white"}`}>
+                <span className="flex items-center gap-2 text-sm font-medium"><Sparkles className="size-4"/>Targeted search</span>
+                <span className="mt-1 block text-xs text-slate-500">{memoryAvailable ? "Keep verified evidence and search for gaps" : "No memory yet · will search code"}</span>
+              </button>
+              <button type="button" aria-pressed={strategy === "memory_first"} onClick={()=>setStrategy("memory_first")} className={`rounded-lg px-3 py-3 text-left transition-colors ${strategy === "memory_first" ? "bg-slate-800 text-white shadow-sm" : "text-slate-400 hover:text-white"}`}>
                 <span className="flex items-center gap-2 text-sm font-medium"><Database className="size-4"/>Memory first</span>
                 <span className={`mt-1 block text-xs ${memoryAvailable ? "text-slate-500" : "text-amber-400/80"}`}>{memoryAvailable ? "Reuse stored claims" : "No memory yet · will search code"}</span>
               </button>
-              <button type="button" onClick={()=>setStrategy("cold_search")} className={`rounded-lg px-3 py-3 text-left transition-colors ${strategy === "cold_search" ? "bg-slate-800 text-white shadow-sm" : "text-slate-400 hover:text-white"}`}>
+              <button type="button" aria-pressed={strategy === "cold_search"} onClick={()=>setStrategy("cold_search")} className={`rounded-lg px-3 py-3 text-left transition-colors ${strategy === "cold_search" ? "bg-slate-800 text-white shadow-sm" : "text-slate-400 hover:text-white"}`}>
                 <span className="flex items-center gap-2 text-sm font-medium"><Search className="size-4"/>Cold search</span>
                 <span className="mt-1 block text-xs text-slate-500">Search source directly</span>
               </button>
-              <button type="button" onClick={()=>setStrategy("memory_only")} className={`rounded-lg px-3 py-3 text-left transition-colors ${strategy === "memory_only" ? "bg-slate-800 text-white shadow-sm" : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"}`}>
+              <button type="button" aria-pressed={strategy === "memory_only"} onClick={()=>setStrategy("memory_only")} className={`rounded-lg px-3 py-3 text-left transition-colors ${strategy === "memory_only" ? "bg-slate-800 text-white shadow-sm" : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"}`}>
                 <span className="flex items-center gap-2 text-sm font-medium"><BookOpen className="size-4"/>Memory only</span>
                 <span className="mt-1 block text-xs text-slate-500">Answer from verified memory</span>
               </button>
@@ -107,7 +111,15 @@ export function AskAgent({ repositoryId, memoryAvailable }: { repositoryId: stri
       </div>
       <div className="space-y-5 p-6">
         {response.note && <p className="flex gap-2 rounded-lg border border-amber-900/60 bg-amber-950/20 p-3 text-sm text-amber-200"><TriangleAlert className="mt-0.5 size-4 shrink-0"/>{response.note}</p>}
-        <div><p className="eyebrow mb-2">ANSWER</p><p className="text-sm leading-7 text-slate-200">{response.answer}</p></div>
+        {!!response.covered_parts?.length && <div className="space-y-1 text-sm text-slate-400">
+          <p className="font-medium text-slate-200">Covered by memory</p>
+          <ul className="list-disc pl-5">{response.covered_parts.map(part => <li key={part}>{part}</li>)}</ul>
+          {!!response.missing_parts?.length && <>
+            <p className="pt-2 font-medium text-slate-200">Parts sent to search</p>
+            <ul className="list-disc pl-5">{response.missing_parts.map(part => <li key={part}>{part}</li>)}</ul>
+          </>}
+        </div>}
+        <div><p className="eyebrow mb-2">ANSWER</p><p className="whitespace-pre-line text-sm leading-7 text-slate-200">{response.answer}</p></div>
         <div className="space-y-3"><p className="eyebrow">SOURCE EVIDENCE · {response.citations.length} CITATION{response.citations.length === 1 ? "" : "S"}</p>
           {response.citations.length === 0 && <p className="text-sm text-slate-500">No evidence found.</p>}
           {response.citations.map((item,i)=><div className="overflow-hidden rounded-xl border border-slate-800" key={`${item.path}-${item.start_line}-${i}`}>

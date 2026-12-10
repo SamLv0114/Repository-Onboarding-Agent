@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import random
 import re
 import statistics
@@ -34,7 +35,8 @@ load_dotenv(BACKEND_ROOT / ".env")
 
 QUESTION_FILES = {"requests": BACKEND_ROOT / "evals/data/swe_qa_requests.jsonl"}
 RESULTS_DIR = BACKEND_ROOT / "evals/results"
-STRATEGIES = get_args(QAStrategy)
+STRATEGIES = ("memory_first", "cold_search", "memory_only")
+AVAILABLE_STRATEGIES = get_args(QAStrategy)
 PYTHON_FILE = re.compile(r"[\w./-]*?(\w+\.py)\b")
 
 
@@ -105,6 +107,68 @@ def attempt_order(
                 yield repeat, row, strategy
 
 
+def reusable_attempts(
+    path: Path,
+    attempts: list[tuple[int, dict, str]],
+    settings: dict,
+) -> dict[tuple[int, str, int], dict]:
+    """Read usable checkpoints without changing the interrupted run."""
+    metadata = path.with_suffix(".run.json")
+    if not metadata.is_file():
+        metadata = path.with_suffix(".summary.json")
+    if metadata.is_file():
+        saved = json.loads(metadata.read_text(encoding="utf-8"))
+        mismatch = [
+            name for name, value in settings.items() if saved.get(name) != value
+        ]
+        if mismatch:
+            raise ValueError("Resume settings differ: " + ", ".join(mismatch))
+
+    expected = {
+        (repeat, strategy, row["index"]): row for repeat, row, strategy in attempts
+    }
+    reused = {}
+    seen = set()
+    with path.open("rb") as source:
+        for line_number, line in enumerate(source, 1):
+            try:
+                record = json.loads(line)
+            except (json.JSONDecodeError, UnicodeDecodeError) as error:
+                if not line.endswith(b"\n"):
+                    break  # An interruption can leave a partial final line.
+                raise ValueError(f"Malformed checkpoint row {line_number}.") from error
+            if not isinstance(record, dict):
+                raise ValueError(f"Invalid checkpoint row {line_number}.")
+            key = (
+                record.get("repeat"),
+                record.get("strategy"),
+                record.get("question_index"),
+            )
+            row = expected.get(key)
+            if (
+                row is None
+                or key in seen
+                or record.get("question") != row["question"]
+                or record.get("reference_answer") != row["answer"]
+            ):
+                raise ValueError(
+                    f"Checkpoint row {line_number} does not match the scheduled run."
+                )
+            seen.add(key)
+            if "error" in record or record.get("answer_status") == "generation_error":
+                continue
+            if record.get("answer_status") not in (
+                "answered",
+                "insufficient_evidence",
+                "invalid_citations",
+            ):
+                raise ValueError(
+                    f"Invalid answer status in checkpoint row {line_number}."
+                )
+            reused[key] = record
+    return reused
+
+
 def run_one(
     repository_id: str,
     row: dict,
@@ -131,7 +195,11 @@ def run_one(
             claim_summaries=claim_summaries,
         )
     except Exception as error:
-        return {**record, "error": f"{type(error).__name__}: {error}"}
+        return {
+            **record,
+            "error": f"{type(error).__name__}: {error}",
+            "error_code": getattr(error, "code", None),
+        }
     citations = [c.model_dump(exclude={"preview"}) for c in response.citations]
     return {
         **record,
@@ -140,6 +208,14 @@ def run_one(
         "answer": response.answer,
         "citations": citations,
         "matched_claim_ids": response.matched_claim_ids,
+        **(
+            {
+                "covered_parts": response.covered_parts,
+                "missing_parts": response.missing_parts,
+            }
+            if strategy == "targeted_memory_first"
+            else {}
+        ),
         "elapsed_s": round(response.elapsed_ms / 1000, 4),
         **response.usage.model_dump(),
         "file_hit": file_hit(citations, row["answer"]),
@@ -190,6 +266,39 @@ def summarize(
             )
         summary[strategy] = metrics
 
+    if "targeted_memory_first" in strategies:
+        targeted = runs_by_strategy["targeted_memory_first"]
+        comparison = {}
+        for strategy in ("memory_first", "cold_search"):
+            baseline = {
+                (record["question_index"], record["repeat"]): record
+                for record in runs_by_strategy.get(strategy, ())
+            }
+            pairs = [
+                (record, baseline[key])
+                for record in targeted
+                if (key := (record["question_index"], record["repeat"])) in baseline
+            ]
+            if pairs:
+                comparison[strategy] = {
+                    "matched_attempts": len(pairs),
+                    "mean_token_difference": round(
+                        statistics.mean(
+                            total_tokens(current) - total_tokens(control)
+                            for current, control in pairs
+                        ),
+                        1,
+                    ),
+                    "mean_latency_difference_s": round(
+                        statistics.mean(
+                            current["elapsed_s"] - control["elapsed_s"]
+                            for current, control in pairs
+                        ),
+                        3,
+                    ),
+                }
+        summary["targeted_comparison"] = comparison
+
     if build_cost is not None:
         summary["build_cost"] = build_cost.model_dump()
         cold = {
@@ -228,7 +337,7 @@ def main() -> None:
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
-        "--strategies", nargs="+", choices=STRATEGIES, default=STRATEGIES
+        "--strategies", nargs="+", choices=AVAILABLE_STRATEGIES, default=STRATEGIES
     )
     parser.add_argument("--repeats", type=positive_integer, default=1)
     parser.add_argument(
@@ -240,6 +349,17 @@ def main() -> None:
         dest="claim_summaries",
         action="store_false",
         help="Answer memory hits from cited source only, without claim text",
+    )
+    parser.add_argument(
+        "--resume-from",
+        type=Path,
+        metavar="JSONL",
+        help="Reuse completed rows from a previous run with the same settings.",
+    )
+    parser.add_argument(
+        "--plan-only",
+        action="store_true",
+        help="Verify the pinned snapshot and print the run setup without calling a model",
     )
     args = parser.parse_args()
     strategies = tuple(args.strategies)
@@ -263,6 +383,51 @@ def main() -> None:
         QUESTION_FILES[args.repository].read_bytes()
     ).hexdigest()
     questions = load_questions(args.repository, args.limit, args.seed)
+    attempts = list(attempt_order(questions, strategies, args.repeats, args.seed))
+    settings = {
+        "repository": args.repository,
+        "snapshot_id": snapshot,
+        "model": model_name(),
+        "memory_sha256": memory_digest,
+        "dataset_sha256": question_digest,
+        "question_indices": [row["index"] for row in questions],
+        "strategies": list(strategies),
+        "repeats": args.repeats,
+        "max_search_steps": args.max_search_steps,
+        "claim_summaries": args.claim_summaries,
+        "seed": args.seed,
+    }
+    reused = {}
+    if args.resume_from:
+        try:
+            reused = reusable_attempts(args.resume_from, attempts, settings)
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+    if args.plan_only:
+        print(
+            json.dumps(
+                {
+                    "repository": args.repository,
+                    "snapshot": snapshot,
+                    "memory_sha256": memory_digest,
+                    "dataset_sha256": question_digest,
+                    "strategies": strategies,
+                    "model": model_name(),
+                    "questions": len(questions),
+                    "repeats": args.repeats,
+                    "attempts": len(attempts),
+                    "reused_attempts": len(reused),
+                    "remaining_attempts": len(attempts) - len(reused),
+                    "max_search_steps": args.max_search_steps,
+                },
+                indent=2,
+            )
+        )
+        return
+    if len(reused) < len(attempts) and not os.getenv("OPENAI_API_KEY"):
+        parser.error(
+            "Set OPENAI_API_KEY in backend/.env or the environment to run the benchmark."
+        )
     application_commit = git_commit(BACKEND_ROOT.parent)
     application_dirty = (
         has_local_changes(BACKEND_ROOT.parent) if application_commit else None
@@ -271,13 +436,24 @@ def main() -> None:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     output = args.output_dir / f"{args.repository}-{stamp}.jsonl"
 
-    total = len(questions) * len(strategies) * args.repeats
+    total = len(attempts)
     print(f"{total} attempts on {args.repository}@{snapshot[:12]} with {model_name()}")
-    records = []
+    records = list(reused.values())
     with output.open("x", encoding="utf-8") as file:
-        for index, (repeat, row, strategy) in enumerate(
-            attempt_order(questions, strategies, args.repeats, args.seed), start=1
-        ):
+        output.with_suffix(".run.json").write_text(
+            json.dumps(settings, indent=2) + "\n", encoding="utf-8"
+        )
+        for record in records:
+            file.write(json.dumps(record, ensure_ascii=False) + "\n")
+        file.flush()
+        if args.resume_from:
+            print(
+                f"Reused {len(reused)} completed attempts; {total - len(reused)} to run."
+            )
+            print(f"Checkpoint: {output}", flush=True)
+        for repeat, row, strategy in attempts:
+            if (repeat, strategy, row["index"]) in reused:
+                continue
             record = run_one(
                 args.repository,
                 row,
@@ -293,25 +469,24 @@ def main() -> None:
                 f"{record['route']}, {record['answer_status']}, "
                 f"{total_tokens(record)} tokens, {record['elapsed_s']}s"
             )
-            print(f"[{index}/{total}] Q{row['index']} r{repeat} {strategy}: {outcome}")
+            print(
+                f"[{len(records)}/{total}] Q{row['index']} r{repeat} {strategy}: {outcome}"
+            )
+            if record.get("error_code") == "insufficient_quota":
+                parser.exit(
+                    1,
+                    f"OpenAI quota exhausted. Resume from {output} after funding the account.\n",
+                )
 
     summary = summarize(records, memory.build_cost, strategies)
     summary.update(
-        repository=args.repository,
-        snapshot_id=snapshot,
-        model=model_name(),
+        **settings,
         application_commit=application_commit,
         application_dirty=application_dirty,
-        memory_sha256=memory_digest,
-        dataset_sha256=question_digest,
-        question_indices=[row["index"] for row in questions],
-        strategies=strategies,
-        repeats=args.repeats,
-        max_search_steps=args.max_search_steps,
-        claim_summaries=args.claim_summaries,
-        seed=args.seed,
         results_file=output.name,
     )
+    if args.resume_from:
+        summary.update(resumed_from=str(args.resume_from), reused_attempts=len(reused))
     summary_file = output.with_suffix(".summary.json")
     summary_file.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     for strategy in strategies:

@@ -166,4 +166,5 @@ def refresh_memory(
         retained_claims=retained,
         **build_options,
     )
+    memory = memory.model_copy(update={"dependency_reviews": report.dependency_reviews})
     return RefreshResult(memory, report, tuple(sorted(rebuild)), tuple(sorted(callers)))

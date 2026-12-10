@@ -2,6 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.models.dependencies import DependencyReview
 from app.models.usage import LLMUsage
 
 
@@ -47,3 +48,4 @@ class ArchitectureMemory(BaseModel):
     snapshot_id: str = Field(min_length=1)
     build_cost: BuildCost | None = None
     claims: list[ArchitectureClaim] = Field(default_factory=list)
+    dependency_reviews: list[DependencyReview] = Field(default_factory=list)

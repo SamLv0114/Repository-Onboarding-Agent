@@ -15,6 +15,11 @@ export function MemoryExplorer({ memory, loading }: { memory: ArchitectureMemory
       {memory.claims.map(claim=><Card key={claim.claim_id} className="p-5">
         <div className="mb-4 flex justify-between gap-3"><span className="rounded-lg bg-slate-800 p-2"><BookOpen className="size-4 text-slate-400"/></span><Badge className={claim.status === "valid" ? "border-emerald-900 bg-emerald-950/50 text-emerald-300" : "border-amber-900 bg-amber-950/50 text-amber-300"}>{claim.status === "stale" && <ShieldAlert className="mr-1 size-3"/>}{claim.status}</Badge></div>
         <p className="text-base font-semibold text-white">{claim.title}</p><p className="mt-2 text-sm leading-6 text-slate-400">{claim.text}</p>
+        {(memory.dependency_reviews ?? []).filter(review =>
+          claim.evidence.some(pointer => review.affected_paths.includes(pointer.path))
+        ).map(review => <p key={review.package} className="mt-2 text-xs text-amber-300">
+          Dependency review · {review.package} {review.previous_version ?? "no exact pin"} → {review.current_version ?? "no exact pin"}
+        </p>)}
         <div className="mt-4 border-t border-slate-800 pt-3 space-y-2"><p className="eyebrow">EVIDENCE</p>{claim.evidence.map((e,i)=><div key={i} className="flex items-center gap-2 text-xs text-slate-400"><FileCode2 className="size-3.5 shrink-0 text-blue-400"/><span className="truncate font-mono">{e.path}</span><span className="ml-auto shrink-0 font-mono">L{e.start_line}–{e.end_line}</span></div>)}</div>
         <p className="mt-4 font-mono text-[10px] text-slate-600">{claim.claim_id}</p>
       </Card>)}

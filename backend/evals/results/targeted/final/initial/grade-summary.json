@@ -1,0 +1,14 @@
+{
+  "results_sha256": "c395188bcbe7374e40873c8fe4cb8d431c3c12d419fa1b3717a70e0cdd2d0b26",
+  "strategies": {
+    "targeted_memory_first": {
+      "attempted": 48,
+      "answered": 48,
+      "errors": 0,
+      "abstained_or_invalid": 0,
+      "checklist_accuracy": 0.3937,
+      "all_criteria_met_rate": 0.1042,
+      "citation_support_rate_among_answers": 0.7708
+    }
+  }
+}

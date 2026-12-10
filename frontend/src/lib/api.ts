@@ -1,7 +1,15 @@
-export type Strategy = "memory_first" | "cold_search" | "memory_only";
-export type RouteUsed = "memory" | "live_search" | "cold_search" | "no_evidence";
+type PublishedStrategy = "memory_first" | "cold_search" | "memory_only";
+export type Strategy = PublishedStrategy | "targeted_memory_first";
+export type RouteUsed = "memory" | "live_search" | "cold_search" | "no_evidence" | "targeted_search";
 
 export type RepositoryStatus = "ready" | "not_onboarded" | "queued" | "cloning" | "onboarding" | "refreshing" | "failed";
+export interface DependencyReview {
+  package: string;
+  previous_version: string | null;
+  current_version: string | null;
+  importing_paths: string[];
+  affected_paths: string[];
+}
 export interface Repository {
   repository_id: string;
   name: string;
@@ -19,6 +27,8 @@ export interface Repository {
     stale_claims: number;
     unknown_claims: number;
     rebuilt_files: number;
+    dependency_changes?: DependencyReview[];
+    dependency_review_claims?: number;
   } | null;
 }
 export interface EvidencePointer { path: string; start_line: number; end_line: number; content_hash?: string }
@@ -39,6 +49,7 @@ export interface ArchitectureMemory {
   snapshot_id: string;
   build_cost?: BuildCost | null;
   claims: ArchitectureClaim[];
+  dependency_reviews?: DependencyReview[];
 }
 export interface Citation extends EvidencePointer { preview: string }
 export interface QAResponse {
@@ -53,6 +64,8 @@ export interface QAResponse {
   answer_status?: "answered" | "insufficient_evidence" | "invalid_citations" | "generation_error" | null;
   usage?: QAUsage | null;
   note?: string | null;
+  covered_parts?: string[];
+  missing_parts?: string[];
 }
 export interface StrategyResult {
   attempts: number;
@@ -87,7 +100,7 @@ export interface PublishedResults {
   repeats: number;
   max_search_steps: number;
   published_on: string;
-  strategies: Record<Strategy, StrategyResult>;
+  strategies: Record<PublishedStrategy, StrategyResult>;
   memory_build: {
     tokens: number;
     llm_calls: number;

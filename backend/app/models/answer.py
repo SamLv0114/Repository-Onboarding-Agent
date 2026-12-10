@@ -17,6 +17,19 @@ class AnswerDraft(BaseModel):
     )
 
 
+class DependencyStatement(BaseModel):
+    package: str
+    text: str
+    evidence_ids: list[int]
+
+
+class DependencyAnswerDraft(BaseModel):
+    repository_answer: str
+    repository_evidence_ids: list[int]
+    dependency_answers: list[DependencyStatement]
+    unverified_parts: list[str]
+
+
 class AnswerResult(BaseModel):
     """Validated result returned to the Agent Graph."""
 

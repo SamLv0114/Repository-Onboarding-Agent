@@ -72,6 +72,16 @@ export function RefreshRepository({ repo, onUpdate }: {
             {repo.last_refresh.unknown_claims} could not be verified · {repo.last_refresh.rebuilt_files} files rebuilt
           </p>
         )}
+        {!refreshing && !!repo.last_refresh?.dependency_changes?.length && (
+          <ul className="mt-2 space-y-1">
+            {repo.last_refresh.dependency_changes.map(change => <li key={change.package}>
+              <span className="text-amber-300">{change.package}</span>{" "}
+              {change.previous_version ?? "no exact pin"} → {change.current_version ?? "no exact pin"}
+              {" · "}{change.importing_paths.length} importing files
+            </li>)}
+            <li>{repo.last_refresh.dependency_review_claims ?? 0} claims marked for dependency review</li>
+          </ul>
+        )}
       </div>
     </div>
   );

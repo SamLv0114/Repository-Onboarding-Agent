@@ -24,6 +24,7 @@ REPO_ROOT = DATA_ROOT / "demo_repo"
 MEMORY_FILE = DATA_ROOT / "architecture_memory.json"
 MANIFEST_FILE = DATA_ROOT / "repos.json"
 RUNTIME_ROOT = DATA_ROOT / "runtime"
+DEPENDENCY_EVIDENCE_DIRECTORY = "dependency-evidence"
 SUPPORTED_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".md", ".json"}
 # Vendored, generated and documentation code isn't worth onboarding tokens.
 DEFAULT_EXCLUDE = (
@@ -220,7 +221,8 @@ def list_source_files(root: Path = REPO_ROOT) -> list[Path]:
     for path in root.rglob("*"):
         relative = path.relative_to(root)
         if (
-            any(part.startswith(".") for part in relative.parts)
+            relative.parts[0] == DEPENDENCY_EVIDENCE_DIRECTORY
+            or any(part.startswith(".") for part in relative.parts)
             or path.is_symlink()
             or not path.is_file()
             or path.suffix not in SUPPORTED_SUFFIXES

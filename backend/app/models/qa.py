@@ -4,7 +4,9 @@ from pydantic import BaseModel, Field
 
 from app.models.usage import QAUsage
 
-QAStrategy = Literal["memory_first", "cold_search", "memory_only"]
+QAStrategy = Literal[
+    "memory_first", "cold_search", "memory_only", "targeted_memory_first"
+]
 DEFAULT_SEARCH_STEPS = 12
 MAX_SEARCH_STEPS = 50
 
@@ -30,7 +32,9 @@ class QAResponse(BaseModel):
     repository_id: str = Field(min_length=1)
     question: str = Field(min_length=3, max_length=2000)
     answer: str
-    strategy_used: Literal["memory", "live_search", "cold_search", "no_evidence"]
+    strategy_used: Literal[
+        "memory", "live_search", "cold_search", "no_evidence", "targeted_search"
+    ]
     citations: list[Citation] = Field(default_factory=list)
     matched_claim_ids: list[str] = Field(default_factory=list)
     is_demo: bool = True
@@ -48,6 +52,8 @@ class QAResponse(BaseModel):
     usage: QAUsage | None = None
     # Explains a route the caller didn't ask for, e.g. no memory built yet.
     note: str | None = None
+    covered_parts: list[str] = Field(default_factory=list)
+    missing_parts: list[str] = Field(default_factory=list)
 
 
 NO_MEMORY_NOTE = (

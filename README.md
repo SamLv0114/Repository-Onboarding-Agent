@@ -2,27 +2,29 @@
 
 A research prototype that learns a repository once and answers questions using stored architecture claims and cited source lines.
 
-- **Backend:** FastAPI + Pydantic + LangGraph (onboarding, versioned memory refresh, and three QA strategies)
+- **Backend:** FastAPI + Pydantic + LangGraph (onboarding, versioned memory refresh, and repository QA)
 - **Frontend:** React + TypeScript + Vite + Tailwind CSS v4 + shadcn/ui-style local components
 - **Shared:** Architecture Memory JSON Schema and API contracts
 - **Evaluation:** Pinned SWE-QA questions, reproducible run metadata, and blinded checklist grading.
 
-The final results compare three strategies on the 48 SWE-QA questions for Requests v2.32.5 (432 attempts). Answers from the first repeat are graded, and the staleness checker is evaluated on the v2.33.0 release. The app's **Benchmark** page shows the results. The offline `demo-repo` is a separate synthetic test fixture.
+The original benchmark compares three strategies on 48 SWE-QA questions for Requests v2.32.5 (432 attempts) and checks memory after the v2.33.0 release. The first repeat was graded. The app's **Benchmark** page shows those results. The December follow-up adds Targeted Search and dependency review, with its own results and reproduction steps below.
 
-## Repository and frozen version
+## Repository & frozen version
 
-- Repository: https://github.com/SamLv0114/Repository-Onboarding-Agent
-- Frozen version for the final report: `main` at `bb6c4ed` (merge of PR #6). Later commits change only documentation.
-- Benchmark code: the reported runs used application commit `54ffe68` with a clean tree. Each `*.summary.json` file records that commit together with the memory and dataset SHA-256.
-- Evaluated repository: `psf/requests` v2.32.5, commit `b25c87d7cb8d6a18a37fa12442b5f883f9e41741`, pinned in `backend/data/repos.json`. The staleness study targets v2.33.0, commit `bc04dfd6dad4cb02cd92f5daa81eb562d280a761`.
+- **Repository** — [SamLv0114/Repository-Onboarding-Agent](https://github.com/SamLv0114/Repository-Onboarding-Agent).
+- **Original benchmark snapshot** — `bb6c4ed` (merge of PR #6). The November 30, 2026 benchmark summary separately records application commit `54ffe68a229d4530a9f0a7f9e4a9c03751fdc0fc` and a clean tree. The frozen report checkout and the recorded benchmark commit are different. The saved files are the source of truth for the report's numbers.
+- **December 10, 2026 follow-up** — `ams691-final` is the frozen submission tag. Both live comparison runs record base commit `75ccbf63eb8c9a8fd695c5272bc63e551181b096` and `application_dirty: true` because they used local development code. The initial run predates the coverage reviewer. The submission contains the reviewed implementation and both saved runs.
+- **Evaluated source** — `psf/requests` v2.32.5, commit `b25c87d7cb8d6a18a37fa12442b5f883f9e41741`, pinned in [`backend/data/repos.json`](backend/data/repos.json). The report's staleness study targets v2.33.0, commit `bc04dfd6dad4cb02cd92f5daa81eb562d280a761`.
 
-## Architecture and execution path
+## Architecture & execution path
+
+The React app sends `/api` requests to FastAPI. `POST /api/repositories` starts a background import and returns a job status. `POST /api/qa/ask` runs the QA graph below. The frontend keeps polling imports until the source and memory are ready.
 
 Onboarding runs once per repository snapshot:
 
-1. `app/onboarding/explore.py` lists source files and reads the README and recent history. It cuts files into chunks of at most 400 lines at definition boundaries.
-2. `app/onboarding/generate.py` makes one model call per chunk to write claims. It keeps only evidence ranges that lie inside the chunk, then stores a SHA-256 for each range. A final call writes repository-level claims, with help from the Python call graph in `app/onboarding/call_graph.py`.
-3. The memory is saved as `backend/data/memory/<repo>@<commit>.json` together with its build cost.
+1. `app/onboarding/explore.py` lists source files and reads the README and recent history. It splits long files into chunks of at most 400 lines, preferring a definition boundary where it finds one.
+2. `app/onboarding/generate.py` makes one model call per chunk to propose claims. It checks that cited ranges exist inside the chunk and stores a SHA-256 of each excerpt. A final model call writes repository-level claims, with context from a static Python AST call graph. The frozen Requests memory predates the call graph.
+3. The app stores claims and build cost together as local JSON. The pinned benchmark memory is under `backend/data/memory/`. Repositories added through the app and their memory live under `backend/data/runtime/`.
 
 Each question follows the LangGraph in `app/agents/qa_graph.py`:
 
@@ -31,28 +33,45 @@ Each question follows the LangGraph in `app/agents/qa_graph.py`:
 3. On a decline, `search` runs the tool agent in `app/agents/cold_search.py` (`list_dir`, `grep`, `read_file`; 12 steps by default), then `generate_answer` answers from what it read.
 4. `app/services/citation_validator.py` re-reads every cited span before the answer is returned.
 
-`cold_search` skips steps 1–2, and `memory_only` stops after step 2. After a code change, `app/services/staleness.py` compares the evidence across two commits and marks each claim valid, stale or unknown. Then `app/onboarding/refresh.py` rebuilds the changed files and their direct callers.
+`memory_first` follows all four steps as needed. `cold_search` starts at step 3, and `memory_only` abstains if step 2 cannot answer. `targeted_memory_first` uses [`app/services/coverage.py`](backend/app/services/coverage.py) to identify missing parts before deciding what to search. After a code change, `app/services/staleness.py` compares two commits and marks each claim valid, stale, or unknown. `app/onboarding/refresh.py` rebuilds affected files and files containing direct Python callers it can resolve.
 
-## Environment and dependencies
+## Environment & dependencies
 
-- Python 3.11+ (tested with 3.12.14) and uv. Dependencies are locked in `backend/uv.lock`: LangGraph 1.2.16, langchain-openai 1.7.2, openai 3.35.1, FastAPI 0.146.0 and Pydantic 2.14.1.
-- Node.js 20.19+ or 22.12+ (tested with 24.19.0) and pnpm for the frontend.
-- `backend/.env` needs `OPENAI_API_KEY` for onboarding and answering (`LLM_MODEL` defaults to `gpt-4.1-mini`). The LLM judge also needs `GEMINI_API_KEY`. Without keys, set `QA_ENGINE=demo` to use the offline keyword demo; the test suite does not need keys.
-- The reported runs used a MacBook Pro (Apple M4, 24 GB) on macOS 26.5. Latency includes network time to the OpenAI API.
+- Git, Python 3.11 or later, and uv. [`backend/uv.lock`](backend/uv.lock) pins LangGraph 1.2.16, langchain-openai 1.7.2, openai 3.35.1, FastAPI 0.146.0, and Pydantic 2.14.1.
+- A supported Node.js release (20.19+, 22.12+, or newer LTS) and pnpm for the frontend. The frontend lockfile is [`frontend/pnpm-lock.yaml`](frontend/pnpm-lock.yaml).
+- Set `OPENAI_API_KEY` in `backend/.env` for live onboarding, answering, or benchmark runs. `LLM_MODEL` defaults to `gpt-4.1-mini`. Set `GEMINI_API_KEY` only if rerunning the Gemini judge. The offline reproduction, dependency demo, and tests use no model keys after dependencies are installed. Set `QA_ENGINE=demo` for the separate offline keyword QA fixture.
+- The team reported a MacBook Pro (Apple M4, 24 GB), macOS 26.5, Python 3.12.14, and Node.js 24.19.0 for the original project runs. These are reference details, not hardware requirements. Live timings include API and network time, which can vary between runs.
 
-## Run backend
+### Install the tools and get the code
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [pnpm](https://pnpm.io/installation) if they are missing. Clone the repository and check out the report tag.
+
+```bash
+git clone --branch ams691-final https://github.com/SamLv0114/Repository-Onboarding-Agent.git
+cd Repository-Onboarding-Agent
+```
+
+### Run the backend
 
 ```bash
 cd backend
-uv sync
+uv sync --locked
 uv run uvicorn app.main:app --reload --reload-dir app --port 8000
 ```
 
 `--reload-dir app` matters: repositories added from a link are cloned under `backend/data/`, and a plain `--reload` would restart the server (and kill the onboarding job) as soon as the clone writes `.py` files.
 
-URLs: http://localhost:8000/docs and http://localhost:8000/api/health.
+Local endpoints are [API docs](http://localhost:8000/docs) and [health](http://localhost:8000/api/health).
 
-The API answers with the LangGraph agent, which needs `OPENAI_API_KEY` in `backend/.env` (model: `LLM_MODEL`, default `gpt-4.1-mini`). Set `QA_ENGINE=demo` to use the offline keyword demo instead.
+### Run the frontend in a second terminal
+
+```bash
+cd frontend
+pnpm install --frozen-lockfile
+pnpm run dev
+```
+
+Open [the app](http://localhost:5173). The Vite dev proxy forwards `/api` calls to the backend on port 8000.
 
 ## Evaluation repository and memory
 
@@ -65,13 +84,13 @@ uv run python -m scripts.fetch_repos          # clone into data/repos/ and check
 
 The pinned memory is already committed. To regenerate it for a separate experiment, run `uv run python -m scripts.onboard requests --output /tmp/requests-rebuilt.json`. Use `--max-files 3` for a trial. Onboarding makes one model call per source chunk and one repository-level call, which receives statically resolved Python call sites. Evidence ranges are checked and fingerprinted. The token counts and elapsed build time are stored in `build_cost`.
 
-## Learn any GitHub repository
+## Learn a public GitHub repository
 
 In the web app, paste a link like `https://github.com/owner/repo` into **Learn a repository**. The backend clones it into `backend/data/runtime/` (gitignored), onboards it in the background, and shows progress. When it's ready, it's selected automatically and you can ask questions. The same thing is available through the API as `POST /api/repositories {"url": ...}`; poll `GET /api/repositories/{id}` for `status` and `progress`.
 
 - Only public `https://github.com/owner/repo` links are accepted. Cloning runs no repository code: no hooks, no submodules, no LFS, and symlinks are checked out as plain files.
 - Python and JS/TS files are onboarded. `docs/`, `node_modules/`, `dist/`, `build/`, `vendor/`, minified files, and files over 300 KB are skipped.
-- Repositories with more than 60,000 lines of source are refused to cap cost (about $0.03 of gpt-4.1-mini per 10k lines). Raise the limit with `MAX_ONBOARD_LINES` in `backend/.env`.
+- Repositories with more than 60,000 lines of supported source are refused to limit onboarding cost. The `MAX_ONBOARD_LINES` environment variable controls this limit.
 - One repository is onboarded at a time; others wait in the queue.
 
 ## Check staleness and refresh memory
@@ -99,32 +118,95 @@ uv run python -m scripts.refresh_memory requests \
 
 Refresh rebuilds changed and added source files and files containing affected direct callers identified by the Python call graph. It reuses verified file claims elsewhere and rebuilds the repository summary. The graph covers statically resolvable calls; dynamic dispatch is outside its scope.
 
-## Reproduce the results
+## Targeted search and dependency review
 
-All commands run from `backend/`. Every result in the final report is committed, so steps 2–5 can be checked against the saved files without making any model calls.
+Choose **Targeted search** in the web app, or send `strategy: "targeted_memory_first"` to the QA endpoint. The first model call identifies which parts of the question are supported by verified memory. When it proposes a complete answer, a separate model call checks the draft against the original question and only the excerpts the draft cites. If coverage is partial, the graph keeps supported spans and searches the remaining subquestions in one session. Without usable seed evidence it searches the original question. The final answer cites the available evidence and identifies material gaps. `covered_parts` and `missing_parts` describe the state before search. The additional review is a model check, so it can still miss mistakes.
+
+During refresh, RepoLens compares standalone exact pins in the root `requirements.txt` across the two commits. Static imports associate a package with likely source files. The report records both the pin change and the claims needing dependency review, including claims whose own source spans still match. This prototype handles recognizable direct Python pins and import names. Version ranges, requirement includes, lockfiles, runtime environment changes, and dynamic imports are outside that detection scope.
+
+To supply version-specific evidence, commit a Markdown excerpt at `dependency-evidence/<normalized-package>/<exact-pin>.md`. Include its upstream provenance in the excerpt for a real repository. Targeted QA verifies the excerpt against the active commit, and a claim about changed package behavior must cite the matching version excerpt. If that evidence is absent, the answer reports what it could not verify. These excerpts are supplied by the repository and are not fetched or authenticated against an upstream package registry by RepoLens.
+
+The offline demo creates two temporary Git snapshots with a pin-only change. It exercises real refresh, routing, and citation validation with deterministic model fixtures. In one case the answer cites documentation for the new pin. In the other it answers the application part and leaves the dependency behavior unverified. It does not install the simulated dependency or measure performance on third-party packages.
+
+```bash
+cd backend
+uv run python -m scripts.demo_dependency_refresh
+```
+
+## Reproduction procedure
+
+Run the commands below from `backend/` after `uv sync --locked`. The saved artifacts reproduce the reported numbers without model calls. A live rerun uses the configured models and can produce different answers, latency, and scores.
+
+### December Targeted Search follow-up
+
+The [follow-up manifest](backend/evals/results/targeted/final/manifest.json) identifies the saved runs, judge inputs and outputs, and their hashes. The [initial run](backend/evals/results/targeted/final/initial/summary.json) predates the separate coverage reviewer. The [reviewed run](backend/evals/results/targeted/final/reviewed/summary.json) used that check and reused 35 completed attempts from its own checkpoint. Both ran on December 10 with the pinned Requests checkout and memory, `gpt-4.1-mini`, seed 0, and a 12-step search budget. Each has 144 attempts (48 questions × three repeats), with only the first repeat graded. The two follow-up runs and the November baseline were collected separately, so comparisons describe these runs. “Reviewed” refers to the QA coverage check. Both runs also use the grading judge to measure answer quality.
+
+The initial and reviewed first repeats scored 39.4% and 45.6% on the answer checklist. Across all attempts, mean tokens rose from 11,265 to 13,438 and median latency from 5.19 to 12.63 seconds. The paired confidence interval on the score difference includes zero. Use the command below to verify the saved files and recompute these results without calling a model.
+
+```bash
+uv run python -m evals.reproduce_targeted
+```
+
+The helper reproduces the initial results from the saved artifacts, since the current application uses the reviewer for proposed complete memory answers. Use `uv run python -m evals.reproduce_targeted --repeat1 reviewed` (or `initial`) to print the exact first-repeat JSONL used for grading.
+
+To set up a fresh live run of the reviewed strategy, fetch the benchmark source once and verify the plan before making model calls.
+
+```bash
+uv run python -m scripts.fetch_repos
+uv run python -m evals.run_memory_vs_cold --strategies targeted_memory_first \
+  --repeats 3 --max-search-steps 12 --seed 0 --plan-only
+```
+
+Remove `--plan-only`, set `OPENAI_API_KEY`, and add `--output-dir /tmp/repolens-targeted` to run the 144 attempts. To run a new head-to-head comparison, use `--strategies cold_search memory_first targeted_memory_first` with the same flags for 432 attempts. The runner records checkout and input hashes, model, settings, and application worktree status. When multiple strategies are scheduled, the summary pairs token and latency measurements by question and repeat.
+
+The runner flushes each attempt to its JSONL as a checkpoint. To resume an interrupted run, keep its `.run.json` sidecar beside the checkpoint, then repeat the original command with the same application code, model, repository, question selection, strategies, repeats, and search budget. Add `--resume-from` with the old JSONL path.
+
+```bash
+uv run python -m evals.run_memory_vs_cold --strategies targeted_memory_first \
+  --repeats 3 --max-search-steps 12 --seed 0 --output-dir /tmp/repolens-targeted \
+  --resume-from /tmp/repolens-targeted/requests-YYYYMMDD-HHMMSS-ffffff.jsonl
+```
+
+Use your actual checkpoint filename. Add `--plan-only` to see how many attempts can be reused before spending quota. The resumed run writes a new file, reuses completed outcomes including abstentions, and retries failed or missing attempts. For new quality scores, filter the JSONL to repeat 1 and follow the blinded grading steps below with a fresh output directory.
+
+### November final report
+
+The [published summary](backend/data/benchmarks/requests.json) links to the frozen inputs and their SHA-256 hashes. This command recomputes the numbers from those files without a model call. The regenerated JSON uses today's publication date. The live procedures below rerun the experiments.
+
+```bash
+uv run python -m evals.publish --output /tmp/repolens-report-benchmark.json
+```
 
 **1. Benchmark (cost, latency, routes).** This step needs `OPENAI_API_KEY`.
 
 ```bash
 uv run python -m scripts.fetch_repos
-uv run python -m evals.run_memory_vs_cold --repeats 3 --max-search-steps 12 --seed 0
+uv run python -m evals.run_memory_vs_cold --repeats 3 --max-search-steps 12 --seed 0 \
+  --output-dir /tmp/repolens-original-protocol
 ```
 
-The runner asks all 48 questions with `memory_first`, `cold_search` and `memory_only`, in an order shuffled by the seed. It checks that the checkout matches the pinned commit and that the application tree is clean. Our run is `evals/results/requests-20261130-005003-561806.jsonl` with its `.summary.json`. Use `--limit 10` for a smoke run.
+The runner asks all 48 questions with `memory_first`, `cold_search`, and `memory_only`, with strategy order determined by the seed. It requires a clean Requests checkout at the pinned commit and records whether the application worktree is dirty. The [saved run](backend/evals/results/requests-20261130-005003-561806.jsonl) and its [summary](backend/evals/results/requests-20261130-005003-561806.summary.json) give the original results. Use `--limit 10` for a shorter live run.
 
-**2. Blind grading of repeat 1.** The judge step needs `GEMINI_API_KEY`.
+**2. Blind grading of repeat 1.** The saved grades can be summarized offline. To produce new grades, prepare a fresh grading packet from repeat 1 and run the judge with `GEMINI_API_KEY`.
 
 ```bash
 RUN=evals/results/requests-20261130-005003-561806-repeat1.jsonl
-# The repeat-1 file is the full run filtered to repeat 1, byte for byte:
-uv run python -c "import json,sys; sys.stdout.writelines(l for l in open('evals/results/requests-20261130-005003-561806.jsonl') if json.loads(l)['repeat'] == 1)" > "$RUN"
-uv run python -m evals.grade_answers prepare "$RUN" --output-dir ../grading/repeat1
-uv run python -m evals.llm_judge judge ../grading/repeat1/grading-sheet.jsonl \
-  --output ../grading/repeat1/judge/grading-sheet.judge.jsonl \
-  --log ../grading/repeat1/judge/judge-log.jsonl
 uv run python -m evals.grade_answers summarize "$RUN" \
   --sheet ../grading/repeat1/judge/grading-sheet.judge.jsonl \
   --key ../grading/repeat1/grading-key.json
+```
+
+For a new run, replace `new-run.jsonl` with its path:
+
+```bash
+uv run python -c 'import json, sys; print("".join(line for line in open(sys.argv[1]) if json.loads(line)["repeat"] == 1), end="")' \
+  new-run.jsonl > /tmp/repolens-repeat1.jsonl
+uv run python -m evals.grade_answers prepare /tmp/repolens-repeat1.jsonl \
+  --output-dir /tmp/repolens-grading
+uv run python -m evals.llm_judge judge /tmp/repolens-grading/grading-sheet.jsonl \
+  --output /tmp/repolens-grading/grades.jsonl --log /tmp/repolens-grading/judge-log.jsonl
+uv run python -m evals.grade_answers summarize /tmp/repolens-repeat1.jsonl \
+  --sheet /tmp/repolens-grading/grades.jsonl --key /tmp/repolens-grading/grading-key.json
 ```
 
 The rubric is `evals/data/requests_rubric.json` and holds 168 criteria for the 48 questions. The reviewer sees only `grading-sheet.jsonl`, which hides strategy and route. `python -m evals.grading_spreadsheet export|import` converts a sheet to and from Excel for human graders.
@@ -132,54 +214,50 @@ The rubric is `evals/data/requests_rubric.json` and holds 168 criteria for the 4
 **3. Judge audit.** A person grades a random sample of 30 answers without seeing the judge's grades. Agreement is then computed against the judge:
 
 ```bash
-uv run python -m evals.llm_judge sample ../grading/repeat1/grading-sheet.jsonl \
-  --size 30 --output-dir ../grading/repeat1/audit
 uv run python -m evals.llm_judge agreement ../grading/repeat1/audit/audit.filled.jsonl \
   ../grading/repeat1/judge/grading-sheet.judge.jsonl
 ```
 
-Result: `grading/repeat1/audit/agreement.json` (89.0% agreement, κ = 0.777).
+The [saved audit](grading/repeat1/audit/agreement.json) reports 89.0% agreement and κ = 0.777. To draw a fresh blind sample, run `uv run python -m evals.llm_judge sample ../grading/repeat1/grading-sheet.jsonl --size 30 --output-dir /tmp/repolens-audit` and fill it in before computing agreement.
 
-**4. Staleness and refresh (Requests v2.32.5 → v2.33.0).** The checker makes no model calls; the refresh and rebuild do.
+**4. Staleness and refresh (Requests v2.32.5 → v2.33.0).** The checker and scoring make no model calls. To reproduce the [published claim scoring](grading/staleness-v2.33.0/score.json), use the completed workbook and the five sample IDs identified as already wrong on v2.32.5:
+
+```bash
+uv run python -m evals.staleness_labels score ../grading/staleness-v2.33.0/labels.xlsx \
+  --key ../grading/staleness-v2.33.0/label-key.json --already-wrong L009,L049,L050,L025,L026
+```
+
+To regenerate the evidence report and prepare a new blind workbook:
 
 ```bash
 git -C data/repos/requests fetch origin tag v2.33.0
 uv run python -m scripts.check_staleness requests --target v2.33.0 \
-  --output evals/results/staleness/requests-v2.32.5-to-v2.33.0.json
+  --output /tmp/repolens-staleness-report.json
 uv run python -m evals.staleness_labels prepare \
-  evals/results/staleness/requests-v2.32.5-to-v2.33.0.json --output-dir ../grading/staleness-v2.33.0
-# A person fills labels.xlsx without seeing the checker's verdicts.
-uv run python -m evals.staleness_labels score ../grading/staleness-v2.33.0/labels.xlsx \
-  --key ../grading/staleness-v2.33.0/label-key.json
+  /tmp/repolens-staleness-report.json --output-dir /tmp/repolens-staleness-labels
+```
+
+To repeat the cost comparison, both of the following builds use `OPENAI_API_KEY`. Use a new worktree path if you have already run the refresh example above.
+
+```bash
 git -C data/repos/requests worktree add --detach /tmp/requests-v2.33.0 v2.33.0
 uv run python -m scripts.refresh_memory requests --source-root /tmp/requests-v2.33.0 \
-  --output evals/results/staleness/requests-v2.33.0-refreshed.memory.json
-# Full rebuild of the same checkout, for comparison:
-uv run python -c "from pathlib import Path; from app.onboarding.generate import build_memory; m = build_memory('requests', Path('/tmp/requests-v2.33.0'), exclude=('docs/*', 'setup.py')); Path('evals/results/staleness/requests-v2.33.0-full.memory.json').write_text(m.model_dump_json(indent=2))"
+  --output /tmp/requests-v2.33.0-refreshed.memory.json
+uv run python -c "from pathlib import Path; from app.onboarding.generate import build_memory; from app.services.repositories import get_repository; memory = build_memory('requests', Path('/tmp/requests-v2.33.0'), exclude=get_repository('requests').exclude); Path('/tmp/requests-v2.33.0-full.memory.json').write_text(memory.model_dump_json(indent=2))"
 ```
 
 **5. Ablation.** This runs repeat 1 without claim text and is graded like step 2. Our run is `evals/results/requests-20261130-041025-268383.jsonl`, with its grades in `grading/no-claim-summaries/`.
 
 ```bash
 uv run python -m evals.run_memory_vs_cold --repeats 1 --no-claim-summaries \
-  --strategies memory_first memory_only
+  --strategies memory_first memory_only --output-dir /tmp/repolens-ablation
 ```
 
-**6. Published summary.** `uv run python -m evals.publish` collects steps 1–4 into `data/benchmarks/requests.json`. That file is what the app's Benchmark page shows, and it includes paired bootstrap CIs (10,000 resamples, seed 0) and the SHA-256 of every source file.
+The published summary includes paired bootstrap confidence intervals (10,000 resamples, seed 0). New live results are a separate experiment. Keep the frozen artifacts intact when testing a rerun.
 
-Model outputs vary between runs even at temperature 0. A rerun repeats the procedure, but its numbers will only land near ours; the committed files reproduce the report's tables exactly.
+## Verification & ownership
 
-## Run frontend (second terminal)
-
-```bash
-cd frontend
-pnpm install
-pnpm run dev
-```
-
-Open http://localhost:5173. The Vite dev proxy forwards `/api` calls to `http://localhost:8000`.
-
-## Run tests
+### Verification
 
 ```bash
 cd backend
@@ -193,31 +271,31 @@ cd frontend
 pnpm run build
 ```
 
-## Verification and ownership
-
-**Verification**
-
-- `uv run pytest -q` runs 106 backend tests offline, with no API keys. The tests cover:
+- `uv run pytest -q` runs 125 backend tests offline, with no API keys. The tests cover:
   - chunking and the call graph;
   - citation validation;
   - every QA graph route and the ordering of cold-search evidence;
   - staleness on local Git repositories (moved, edited, deleted and renamed evidence);
-  - refresh, ingestion, grading, and the judge's reply parser.
+  - refresh, ingestion, grading, and the judge's reply parser;
+  - coverage review, targeted fallback, dependency pin changes, and checkpoint resume.
 - `pnpm run build` type-checks and builds the frontend.
-- Each benchmark summary records the application commit, the repository snapshot, and the SHA-256 of the memory and the dataset.
+- Benchmark summaries record the application commit and worktree status, repository snapshot, and SHA-256 of the memory and dataset. The follow-up manifest records the saved file hashes and distinguishes the two December runs from the November report.
 - `grade_answers summarize` refuses a results file whose hash differs from the one in its grading key.
 - `data/benchmarks/requests.json` lists the SHA-256 of every file that its numbers come from.
 - In all 432 benchmark attempts, every returned citation was re-read from the pinned source. One `memory_only` answer whose citations could not be validated was withheld.
 - Human checks: one team member graded a blind sample of 30 answers to audit the LLM judge (`grading/repeat1/audit/`). They also labeled 50 claims for the staleness study (`grading/staleness-v2.33.0/`).
 
-**Ownership** (from the Git history)
+### Group member contributions
+
+The roles below follow the Git history.
 
 - **Baoduo Lv**:
   - onboarding: exploration, claim generation and the Python call graph;
   - GitHub ingestion;
   - the cold-search agent;
   - the staleness checker and incremental refresh;
-  - the first benchmark runner, the grading workflow and the rubric.
+  - the first benchmark runner, the grading workflow and the rubric;
+  - led the December follow-up and ran the Targeted Search answer and grading experiments.
 - **Zijie Luo**:
   - the project scaffold, API contracts and schemas;
   - the memory-first QA graph and grounded answering;
@@ -227,7 +305,7 @@ pnpm run build
   - the final benchmark, staleness and ablation runs;
   - the published results and the app's Benchmark page.
 
-A coding agent helped implement parts of refresh and the evaluation tooling, and reviewed the pipeline before the final run. Every change is covered by the tests above.
+A coding agent helped implement parts of refresh and evaluation tooling, and reviewed the pipeline before the original final run. A coding agent also assisted with the December implementation, tests, and reproduction tooling.
 
 ## Current API
 
@@ -238,7 +316,7 @@ A coding agent helped implement parts of refresh and the evaluation tooling, and
 - `GET /api/repositories/{repository_id}` — current snapshot, status, and progress
 - `POST /api/repositories/{repository_id}/refresh` — start an incremental refresh for a repository added by link
 - `GET /api/repositories/{repository_id}/staleness` — claim-level evidence report for the last successful refresh
-- `POST /api/qa/ask` — `memory_first`, `cold_search`, or `memory_only`; returns route, validated citations, answer status, and usage. `max_search_steps` controls the budget for both cold search and fallback.
+- `POST /api/qa/ask` — `memory_first`, `cold_search`, `memory_only`, or `targeted_memory_first`; returns route, validated citations, answer status, and usage. `max_search_steps` controls the budget for both cold search and fallback.
 - `GET /api/benchmarks/summary` — publication status for graded benchmark results
 
 Example:

@@ -1,9 +1,9 @@
 import { ArrowLeftRight, Clock3, Coins, FileCheck2, Gauge, Info, ListChecks, RefreshCcw, Scale, UserCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { Card } from "@/components/ui/card";
-import type { BenchmarkSummary, PairedGap, PublishedResults, Strategy, StrategyResult } from "@/lib/api";
+import type { BenchmarkSummary, PairedGap, PublishedResults, StrategyResult } from "@/lib/api";
 
-const STRATEGIES: { id: Strategy; label: string }[] = [
+const STRATEGIES: { id: keyof PublishedResults["strategies"]; label: string }[] = [
   { id: "memory_first", label: "Memory first" },
   { id: "cold_search", label: "Cold search" },
   { id: "memory_only", label: "Memory only" },

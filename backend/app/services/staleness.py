@@ -7,9 +7,11 @@ from functools import cache
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app.models.dependencies import DependencyReview
 from app.models.memory import ArchitectureMemory, EvidencePointer
+from app.services.dependency_review import exact_pins, review_dependencies
 from app.services.repositories import content_hash
 
 Status = Literal["valid", "stale", "unknown"]
@@ -32,6 +34,7 @@ class ClaimCheck(BaseModel):
     reasons: list[str]
     evidence: list[EvidencePointer]
     evidence_checks: list[EvidenceCheck]
+    dependency_review: list[str] = Field(default_factory=list)
 
 
 class StalenessReport(BaseModel):
@@ -43,6 +46,8 @@ class StalenessReport(BaseModel):
     deleted_paths: list[str]
     renamed_paths: dict[str, str]
     claims: list[ClaimCheck]
+    dependency_changes: list[DependencyReview] = Field(default_factory=list)
+    dependency_reviews: list[DependencyReview] = Field(default_factory=list)
 
     def apply(self, memory: ArchitectureMemory) -> ArchitectureMemory:
         """Copy the memory to the target; only verified pointers refer to it."""
@@ -64,7 +69,12 @@ class StalenessReport(BaseModel):
             for claim, check in zip(memory.claims, self.claims, strict=True)
         ]
         return memory.model_copy(
-            deep=True, update={"snapshot_id": self.target_commit, "claims": claims}
+            deep=True,
+            update={
+                "snapshot_id": self.target_commit,
+                "claims": claims,
+                "dependency_reviews": self.dependency_reviews,
+            },
         )
 
 
@@ -138,7 +148,7 @@ def _file_changes(root: Path, base: str, target: str) -> FileChanges:
     return FileChanges(sorted(changed), sorted(deleted), renamed)
 
 
-def _file_lines(root: Path, commit: str, relative: str) -> list[str] | None:
+def committed_file_lines(root: Path, commit: str, relative: str) -> list[str] | None:
     """Read only a regular file at the exact path in the specified Git tree."""
     record = _git(root, "ls-tree", "-z", commit, "--", relative).split(b"\0", 1)[0]
     if not record:
@@ -187,7 +197,7 @@ def compare_memory(
 
     @cache
     def file_lines(commit: str, path: str) -> list[str] | None:
-        return _file_lines(root, commit, path)
+        return committed_file_lines(root, commit, path)
 
     @cache
     def matching_blocks(old_path: str, new_path: str):
@@ -281,6 +291,32 @@ def compare_memory(
         )
         return result("valid", reason, mapped)
 
+    def read_pins(commit: str) -> dict[str, str]:
+        try:
+            return exact_pins(file_lines(commit, "requirements.txt") or [])
+        except UnicodeDecodeError:
+            return {}
+
+    old_pins, new_pins = read_pins(base), read_pins(target)
+    new_reviews: list[DependencyReview] = []
+    reviews = list(memory.dependency_reviews)
+    if base != target and (old_pins != new_pins or reviews):
+        paths = {
+            path
+            for path in _git(root, "ls-tree", "-r", "--name-only", "-z", target)
+            .decode("utf-8", errors="surrogateescape")
+            .split("\0")
+            if path.endswith(".py")
+            and not any(part.startswith(".") for part in path.split("/"))
+        }
+        new_reviews, reviews = review_dependencies(
+            old_pins,
+            new_pins,
+            paths,
+            lambda path: file_lines(target, path) or [],
+            reviews,
+        )
+
     checks = []
     for claim in memory.claims:
         evidence_checks = [check_evidence(pointer) for pointer in claim.evidence]
@@ -310,6 +346,14 @@ def compare_memory(
                     if check.mapped is not None
                 ],
                 evidence_checks=evidence_checks,
+                dependency_review=[
+                    review.package
+                    for review in reviews
+                    if any(
+                        check.mapped and check.mapped.path in review.affected_paths
+                        for check in evidence_checks
+                    )
+                ],
             )
         )
 
@@ -322,4 +366,6 @@ def compare_memory(
         deleted_paths=changes.deleted_paths,
         renamed_paths=changes.renamed_paths,
         claims=checks,
+        dependency_changes=new_reviews,
+        dependency_reviews=reviews,
     )

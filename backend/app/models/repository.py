@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.models.dependencies import DependencyReview
+
 RepositoryStatus = Literal[
     "ready",
     "not_onboarded",
@@ -24,6 +26,8 @@ class RefreshSummary(BaseModel):
     stale_claims: int
     unknown_claims: int
     rebuilt_files: int
+    dependency_changes: list[DependencyReview] = Field(default_factory=list)
+    dependency_review_claims: int = 0
 
 
 class RepositorySummary(BaseModel):

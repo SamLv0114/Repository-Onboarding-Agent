@@ -16,7 +16,11 @@ from app.models.qa import DEFAULT_SEARCH_STEPS, Citation
 from app.services.answering import MAX_EVIDENCE
 from app.services.llm import chat_model
 from app.services.qa import search_repo
-from app.services.repositories import list_source_files, resolve_repo_file
+from app.services.repositories import (
+    DEPENDENCY_EVIDENCE_DIRECTORY,
+    list_source_files,
+    resolve_repo_file,
+)
 
 MAX_READ_LINES = 150
 MAX_GREP_MATCHES = 50
@@ -113,7 +117,11 @@ class RepositoryTools:
 
     def list_dir(self, path: str) -> str:
         candidate = Path(path or ".")
-        if candidate.is_absolute() or ".." in candidate.parts:
+        if (
+            candidate.is_absolute()
+            or ".." in candidate.parts
+            or candidate.parts[:1] == (DEPENDENCY_EVIDENCE_DIRECTORY,)
+        ):
             return "Error: path must be repository-relative."
         root = self.root.resolve()
         directory = (root / candidate).resolve()
@@ -122,7 +130,9 @@ class RepositoryTools:
         entries = sorted(
             entry.name + ("/" if entry.is_dir() else "")
             for entry in directory.iterdir()
-            if not entry.name.startswith(".") and not entry.is_symlink()
+            if not entry.name.startswith(".")
+            and not entry.is_symlink()
+            and (directory != root or entry.name != DEPENDENCY_EVIDENCE_DIRECTORY)
         )
         return "\n".join(entries[:MAX_LIST_ENTRIES]) or "(empty)"
 
@@ -152,11 +162,13 @@ class RepositoryTools:
 
     def read_file(self, path: str, start_line: int, end_line: int) -> str:
         try:
-            lines = (
-                resolve_repo_file(path, self.root)
-                .read_text(encoding="utf-8")
-                .splitlines()
-            )
+            source = resolve_repo_file(path, self.root)
+            if (
+                source.relative_to(self.root.resolve()).parts[0]
+                == DEPENDENCY_EVIDENCE_DIRECTORY
+            ):
+                return f"Error: cannot read {path}."
+            lines = source.read_text(encoding="utf-8").splitlines()
         except (OSError, ValueError, UnicodeError):
             return f"Error: cannot read {path}."
         start = max(1, start_line)

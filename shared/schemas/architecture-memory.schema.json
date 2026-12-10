@@ -130,6 +130,49 @@
         },
         "additionalProperties": false
       }
+    },
+    "dependency_reviews": {
+      "type": "array",
+      "description": "Pending dependency reviews for the active snapshot",
+      "items": {
+        "type": "object",
+        "required": [
+          "package"
+        ],
+        "properties": {
+          "package": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "previous_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9][0-9a-zA-Z.!+_-]*$"
+          },
+          "current_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9][0-9a-zA-Z.!+_-]*$"
+          },
+          "importing_paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "affected_paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "additionalProperties": false
