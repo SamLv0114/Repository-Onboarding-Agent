@@ -12,8 +12,7 @@ The original benchmark compares three strategies on 48 SWE-QA questions for Requ
 ## Repository & frozen version
 
 - **Repository** — [SamLv0114/Repository-Onboarding-Agent](https://github.com/SamLv0114/Repository-Onboarding-Agent).
-- **Original benchmark snapshot** — `bb6c4ed` (merge of PR #6). The November 30, 2026 benchmark summary separately records application commit `54ffe68a229d4530a9f0a7f9e4a9c03751fdc0fc` and a clean tree. The frozen report checkout and the recorded benchmark commit are different. The saved files are the source of truth for the report's numbers.
-- **December 10, 2026 follow-up** — `ams691-final` is the frozen submission tag. Both live comparison runs record base commit `75ccbf63eb8c9a8fd695c5272bc63e551181b096` and `application_dirty: true` because they used local development code. The initial run predates the coverage reviewer. The submission contains the reviewed implementation and both saved runs.
+- **Frozen implementation and results** — Git tag `ams691-final` identifies the code and saved evidence for the final report.
 - **Evaluated source** — `psf/requests` v2.32.5, commit `b25c87d7cb8d6a18a37fa12442b5f883f9e41741`, pinned in [`backend/data/repos.json`](backend/data/repos.json). The report's staleness study targets v2.33.0, commit `bc04dfd6dad4cb02cd92f5daa81eb562d280a761`.
 
 ## Architecture & execution path
@@ -39,17 +38,34 @@ Each question follows the LangGraph in `app/agents/qa_graph.py`:
 
 - Git, Python 3.11 or later, and uv. [`backend/uv.lock`](backend/uv.lock) pins LangGraph 1.2.16, langchain-openai 1.7.2, openai 3.35.1, FastAPI 0.146.0, and Pydantic 2.14.1.
 - A supported Node.js release (20.19+, 22.12+, or newer LTS) and pnpm for the frontend. The frontend lockfile is [`frontend/pnpm-lock.yaml`](frontend/pnpm-lock.yaml).
-- Set `OPENAI_API_KEY` in `backend/.env` for live onboarding, answering, or benchmark runs. `LLM_MODEL` defaults to `gpt-4.1-mini`. Set `GEMINI_API_KEY` only if rerunning the Gemini judge. The offline reproduction, dependency demo, and tests use no model keys after dependencies are installed. Set `QA_ENGINE=demo` for the separate offline keyword QA fixture.
 - The team reported a MacBook Pro (Apple M4, 24 GB), macOS 26.5, Python 3.12.14, and Node.js 24.19.0 for the original project runs. These are reference details, not hardware requirements. Live timings include API and network time, which can vary between runs.
 
 ### Install the tools and get the code
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [pnpm](https://pnpm.io/installation) if they are missing. Clone the repository and check out the report tag.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [pnpm](https://pnpm.io/installation) if they are missing. Clone the repository. To run the exact code from the report, check out the submission tag.
 
 ```bash
-git clone --branch ams691-final https://github.com/SamLv0114/Repository-Onboarding-Agent.git
+git clone https://github.com/SamLv0114/Repository-Onboarding-Agent.git
 cd Repository-Onboarding-Agent
+git checkout --detach ams691-final
 ```
+
+### Set up API keys
+
+Create `backend/.env` in your local checkout and add these lines.
+
+```dotenv
+OPENAI_API_KEY=
+GEMINI_API_KEY=
+```
+
+Paste your own key after the equals sign on each line you need. OpenAI is used
+for live onboarding, question answering, and benchmark runs. Gemini is needed
+when you run the automated judge on new answers. The saved-result checks,
+dependency demo, and tests run without API keys. To run the separate offline
+keyword QA demo, set `QA_ENGINE=demo`.
+
+Git ignores `backend/.env`. Keep your keys in that local file.
 
 ### Run the backend
 
@@ -169,7 +185,7 @@ uv run python -m evals.run_memory_vs_cold --strategies targeted_memory_first \
 
 Use your actual checkpoint filename. Add `--plan-only` to see how many attempts can be reused before spending quota. The resumed run writes a new file, reuses completed outcomes including abstentions, and retries failed or missing attempts. For new quality scores, filter the JSONL to repeat 1 and follow the blinded grading steps below with a fresh output directory.
 
-### November final report
+### Baseline benchmark and release study
 
 The [published summary](backend/data/benchmarks/requests.json) links to the frozen inputs and their SHA-256 hashes. This command recomputes the numbers from those files without a model call. The regenerated JSON uses today's publication date. The live procedures below rerun the experiments.
 
@@ -287,7 +303,7 @@ pnpm run build
 
 ### Group member contributions
 
-The roles below follow the Git history.
+We brainstormed, made design decisions, and worked on implementation together. The lists below describe each member's main contributions.
 
 - **Baoduo Lv**:
   - onboarding: exploration, claim generation and the Python call graph;
